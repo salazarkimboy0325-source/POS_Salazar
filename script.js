@@ -1,4 +1,4 @@
-// Motor Parts POS System - Complete Functionality
+4// Motor Parts POS System - Complete Functionality
 
 class POSSystem {
     constructor() {
@@ -8,9 +8,7 @@ class POSSystem {
         this.paymentMethod = 'cash';
         this.salesHistory = [];
         this.receiptNumber = 1000;
-        this.heldTransaction = null;
-        this.categories = [
-            'engine',
+
             'electrical',
             'body',
             'brake',
@@ -18,7 +16,7 @@ class POSSystem {
             'transmission',
             'exhaust',
             'other'
-        ];
+        ;
         
         this.init();
     }
@@ -44,20 +42,28 @@ class POSSystem {
         // Display cashier name and position
         const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
         const cashierName = currentUser.name || localStorage.getItem('cashierName') || 'Cashier';
-        const cashierRole = currentUser.role || 'Cashier';
+        const cashierRole = currentUser.role || 'cashier';
 
         const nameEl = document.getElementById('cashierName');
         const posEl = document.getElementById('cashierPosition');
 
+        const roleLabels = { admin: 'Admin', manager: 'Manager', cashier: 'Cashier' };
+        const displayRole = roleLabels[String(cashierRole).toLowerCase()] || cashierRole;
+
         if (nameEl) nameEl.textContent = cashierName;
         if (posEl) {
-            const roleLabels = { 'admin': 'Admin', 'manager': 'Manager', 'cashier': 'Cashier' };
-            posEl.textContent = roleLabels[cashierRole] || cashierRole;
+            posEl.textContent = displayRole;
         }
-        
+
+        // Also update the store-info span to show properly
+        const storeInfo = document.querySelector('.store-info');
+        if (storeInfo) {
+            storeInfo.innerHTML = `Store #001 | ${displayRole}: ${cashierName}`;
+        }
+
         // Hide settings from cashiers
         const settingsBtn = document.getElementById('settingsBtn');
-        if (settingsBtn && currentUser.role === 'cashier') {
+        if (settingsBtn && String(cashierRole).toLowerCase() === 'cashier') {
             settingsBtn.style.display = 'none';
         }
         
@@ -77,7 +83,6 @@ class POSSystem {
             // Load sales
             const salesSnapshot = await db.collection('sales').get();
             this.salesHistory = salesSnapshot.docs.map(doc => ({
-                receiptNumber: doc.id,
                 ...doc.data()
             }));
             
@@ -176,8 +181,17 @@ class POSSystem {
         // Clear cart button on main page
         const clearCartBtn = document.getElementById('clearCartBtn');
         if (clearCartBtn) {
-            clearCartBtn.addEventListener('click', () => this.clearCart());
+clearCartBtn.addEventListener('click', () => this.clearCart());
         }
+
+        // Return sale
+        const returnSaleBtn = document.getElementById('returnSaleBtn');
+        const searchReceiptBtn = document.getElementById('searchReceiptBtn');
+        const processReturnBtn = document.getElementById('processReturnBtn');
+        
+        if (returnSaleBtn) returnSaleBtn.addEventListener('click', () => this.openReturnModal());
+        if (searchReceiptBtn) searchReceiptBtn.addEventListener('click', () => this.searchReceipt());
+        if (processReturnBtn) processReturnBtn.addEventListener('click', () => this.processReturn());
 
         // Category management
         const manageCategoriesBtn = document.getElementById('manageCategories');
@@ -412,6 +426,7 @@ class POSSystem {
         if (settingsBtn) {
             settingsBtn.addEventListener('click', () => {
                 this.loadEmployees();
+                this.updateSlotDisplay();
                 this.openModal('settingsModal');
             });
         }
@@ -443,7 +458,7 @@ class POSSystem {
             wipeAllDataBtn.addEventListener('click', () => this.wipeAllData());
         }
 
-        // Logout from settings
+// Logout from settings
         const logoutFromSettings = document.getElementById('logoutFromSettings');
         if (logoutFromSettings) {
             logoutFromSettings.addEventListener('click', () => {
@@ -454,7 +469,8 @@ class POSSystem {
                 });
             });
         }
-    }
+
+}
 
     handleKeyboardShortcuts(e) {
         if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') {
@@ -579,21 +595,39 @@ class POSSystem {
         this.inventory.push(newItem);
         this.saveInventoryItem(newItem);
         this.saveToFirestore();
-        this.renderInventory();
+        this.renderInventory();  // Render first to show all items
         this.closeAllModals();
         this.clearAddItemForm();
+
+        // Re-apply the category filter after adding
+        const categoryFilter = document.getElementById('categoryFilter');
+        if (categoryFilter && categoryFilter.value !== 'all') {
+            this.filterByCategory(categoryFilter.value);
+        }
         
         // Show success message
         this.showNotification(`Part "${name}" added successfully`, 'success');
     }
 
     clearAddItemForm() {
-        ['newPartNumber', 'newBarcode', 'newPartName', 'newBrand', 'newPrice', 
-         'newCost', 'newStock', 'newSupplier', 'newNotes'].forEach(id => {
-            document.getElementById(id).value = '';
+        // Only try to clear these fields if they exist on the current page
+        const fields = ['newPartNumber', 'newBarcode', 'newPartName', 'newBrand', 'newVehicles', 'newPrice', 
+            'newCost', 'newStock', 'newSupplier', 'newNotes'];
+        
+        fields.forEach(id => {
+            const element = document.getElementById(id);
+            if (element) {
+                element.value = '';
+            }
         });
-        document.getElementById('newCategory').value = 'engine';
+        
+        const categorySelect = document.getElementById('newCategory');
+        if (categorySelect && this.categories && this.categories.length > 0) {
+            categorySelect.value = this.categories[0] || 'other';
+        }
     }
+
+
 
     processBulkAdd() {
         const data = document.getElementById('bulkPartsData').value.trim();
@@ -648,6 +682,13 @@ class POSSystem {
 
         this.saveToFirestore();
         this.renderInventory();
+
+        // Re-apply the category filter
+        const categoryFilter = document.getElementById('categoryFilter');
+        if (categoryFilter && categoryFilter.value !== 'all') {
+            this.filterByCategory(categoryFilter.value);
+        }
+
         this.closeAllModals();
         document.getElementById('bulkPartsData').value = '';
         
@@ -810,7 +851,7 @@ class POSSystem {
             partNumber: 'CUSTOM',
             name: name,
             price: price,
-            cost: 0,
+               cost: 0,
             category: 'other',
             isCustom: true,
             quantity: qty
@@ -1112,9 +1153,13 @@ class POSSystem {
             saveBtn.onclick = () => this.saveNewItem();
         }
         
-        // Clear add item form
-        this.clearAddItemForm();
+        // Clear add item form - only if the form exists on current page
+        const addItemModal = document.getElementById('addItemModal');
+        if (addItemModal && addItemModal.classList.contains('active')) {
+            this.clearAddItemForm();
+        }
     }
+
 
     showNotification(message, type = 'info') {
         const notification = document.createElement('div');
@@ -1189,35 +1234,33 @@ class POSSystem {
             return;
         }
         
-    if (password.length < 6) {
-        alert('Password must be at least 6 characters');
-        return;
-    }
-
-    // Check if trying to create another admin
-    if (position === 'admin') {
-        const usersSnapshot = await db.collection('users').where('role', '==', 'admin').get();
-        if (!usersSnapshot.empty) {
-            alert('An Admin account already exists. Only one Admin is allowed.');
+        if (password.length < 6) {
+            alert('Password must be at least 6 characters');
             return;
         }
-    }
-    
-    try {
+        
+        if (position === 'admin') {
+            const usersSnapshot = await db.collection('users').where('role', '==', 'admin').get();
+            if (!usersSnapshot.empty) {
+                alert('An Admin account already exists.');
+                return;
+            }
+        }
+        
+        try {
             // Create in Firebase Auth
             const userCredential = await auth.createUserWithEmailAndPassword(email, password);
             await userCredential.user.updateProfile({ displayName: name });
             
             // Save to Firestore
             await db.collection('users').doc(userCredential.user.uid).set({
-                name: name,
-                email: email,
-                role: position,
+                name, email, role: position,
                 createdAt: firebase.firestore.FieldValue.serverTimestamp()
             });
             
             this.closeAllModals();
             this.showNotification(`Employee "${name}" added as ${position}`, 'success');
+            this.loadEmployees();
         } catch (error) {
             alert('Error: ' + error.message);
         }
@@ -1305,11 +1348,660 @@ class POSSystem {
                     localStorage.removeItem('motorPartsHistory');
                     
                     this.renderInventory();
-                    this.showNotification('All data wiped', 'success');
+this.showNotification('All data wiped', 'success');
                 } catch (error) {
                     alert('Error: ' + error.message);
                 }
             }
+        }
+    }
+
+    // Return/Refund Methods
+    openReturnModal() {
+        document.getElementById('returnReceiptNumber').value = '';
+        document.getElementById('returnSaleDetails').style.display = 'none';
+        this.currentReturnSale = null;
+        this.openModal('returnModal');
+    }
+
+    async searchReceipt() {
+        const receiptNumber = document.getElementById('returnReceiptNumber').value.trim();
+        if (!receiptNumber) {
+            alert('Please enter a receipt number');
+            return;
+        }
+
+        try {
+            const salesSnapshot = await db.collection('sales')
+                .where('receiptNumber', '==', parseInt(receiptNumber))
+                .get();
+
+            if (salesSnapshot.empty) {
+                alert('Sale not found. Check the receipt number.');
+                return;
+            }
+
+            const sale = { id: salesSnapshot.docs[0].id, ...salesSnapshot.docs[0].data() };
+            
+            if (sale.status === 'returned') {
+                alert('This sale has already been returned.');
+                return;
+            }
+            
+            if (sale.isPartialPayment && sale.remainingBalance > 0) {
+                alert('This sale has an outstanding balance. The debt must be settled before returning.');
+                return;
+            }
+
+            this.showReturnDetails(sale);
+
+        } catch (error) {
+            console.error('Error searching receipt:', error);
+            alert('Error finding sale. Please try again.');
+        }
+    }
+
+    showReturnDetails(sale) {
+        document.getElementById('returnSaleDetails').style.display = 'block';
+        document.getElementById('returnSaleInfo').innerHTML = `
+            <p><strong>Receipt #:</strong> ${sale.receiptNumber}</p>
+            <p><strong>Date:</strong> ${new Date(sale.date).toLocaleString()}</p>
+            <p><strong>Cashier:</strong> ${sale.cashier || 'Unknown'}</p>
+            <p><strong>Customer:</strong> ${sale.customer || 'Walk-in'}</p>
+            <p><strong>Payment:</strong> ${sale.paymentMethod}</p>
+            <p><strong>Total:</strong> ₱${sale.total.toFixed(2)}</p>
+        `;
+
+        this.currentReturnSale = sale;
+
+        document.getElementById('returnItemsList').innerHTML = sale.items.map((item, index) => `
+            <div class="return-item-row">
+                <input type="checkbox" class="return-checkbox" id="returnItem${index}" checked onchange="pos.updateReturnTotal()">
+                <span class="return-item-name">${item.name} (${item.partNumber})</span>
+                <input type="number" class="return-item-qty" id="returnQty${index}" value="${item.quantity}" min="1" max="${item.quantity}" onchange="pos.updateReturnTotal()">
+                <span class="return-item-price">₱${(item.price * item.quantity).toFixed(2)}</span>
+            </div>
+        `).join('');
+
+        this.updateReturnTotal();
+    }
+
+    updateReturnTotal() {
+        if (!this.currentReturnSale) return;
+
+        let total = 0;
+        this.currentReturnSale.items.forEach((item, index) => {
+            const checkbox = document.getElementById(`returnItem${index}`);
+            const qtyInput = document.getElementById(`returnQty${index}`);
+
+            if (checkbox && checkbox.checked && qtyInput) {
+                const qty = parseInt(qtyInput.value) || 0;
+                total += item.price * Math.min(qty, item.quantity);
+            }
+        });
+
+        document.getElementById('returnTotal').textContent = `₱${total.toFixed(2)}`;
+    }
+
+    // Storage Slot Methods
+    async saveToSlot(slotNumber) {
+        if (!this.isAdmin()) {
+            alert('Only Admin can use storage slots.');
+            return;
+        }
+
+        if (!confirm(`Save all current data to Slot ${slotNumber}?`)) return;
+
+        this.showNotification('Saving to Slot ' + slotNumber + '...', 'info');
+
+        try {
+            const salesSnap = await db.collection('sales').get();
+            const sales = [];
+            salesSnap.forEach(doc => sales.push({ id: doc.id, ...doc.data() }));
+
+            const invSnap = await db.collection('inventory').get();
+            const inventory = [];
+            invSnap.forEach(doc => inventory.push({ id: doc.id, ...doc.data() }));
+
+            const debtSnap = await db.collection('debts').get();
+            const debts = [];
+            debtSnap.forEach(doc => debts.push({ id: doc.id, ...doc.data() }));
+
+            const expSnap = await db.collection('expenses').get();
+            const expenses = [];
+            expSnap.forEach(doc => expenses.push({ id: doc.id, ...doc.data() }));
+
+            const settingsDoc = await db.collection('settings').doc('general').get();
+            const settings = settingsDoc.exists ? settingsDoc.data() : {};
+
+            const prefix = 'slot' + slotNumber;
+
+            await db.collection('storage_slots').doc(prefix).set({
+                slotNumber: slotNumber,
+                savedAt: new Date().toISOString(),
+                savedBy: localStorage.getItem('cashierName') || 'Unknown',
+                itemsCount: inventory.length,
+                salesCount: sales.length,
+                debtsCount: debts.length,
+                expensesCount: expenses.length
+            });
+
+            for (const item of inventory) {
+                await db.collection('storage_slots').doc(prefix).collection('inventory').doc(String(item.id)).set(item);
+            }
+
+            for (const sale of sales) {
+                await db.collection('storage_slots').doc(prefix).collection('sales').doc(String(sale.id)).set(sale);
+            }
+
+            for (const debt of debts) {
+                await db.collection('storage_slots').doc(prefix).collection('debts').doc(String(debt.id)).set(debt);
+            }
+
+            for (const expense of expenses) {
+                await db.collection('storage_slots').doc(prefix).collection('expenses').doc(String(expense.id)).set(expense);
+            }
+
+            await db.collection('storage_slots').doc(prefix).collection('settings').doc('general').set(settings);
+
+            await db.collection('storage_slots').doc(prefix).set({
+                localDebts: localStorage.getItem('motorPartsDebts') || '[]',
+                history: localStorage.getItem('motorPartsHistory') || '[]'
+            }, { merge: true });
+
+            this.updateSlotDisplay();
+            this.showNotification(`Slot ${slotNumber} saved! (${inventory.length} items, ${sales.length} sales)`, 'success');
+        } catch (error) {
+            console.error('Save error:', error);
+            alert('Save failed: ' + error.message);
+        }
+    }
+
+    async loadFromSlot(slotNumber) {
+        if (!this.isAdmin()) {
+            alert('Only Admin can use storage slots.');
+            return;
+        }
+
+        if (!confirm(`⚠️ LOAD FROM SLOT ${slotNumber}?\n\nThis will REPLACE ALL current data with the data from Slot ${slotNumber}.\nCurrent data will be lost!\n\nAre you sure?`)) {
+            return;
+        }
+
+        const prefix = 'slot' + slotNumber;
+
+        try {
+            this.showNotification('Reading Slot ' + slotNumber + '... (no deletion yet)', 'info');
+
+            // Read ALL slot data into memory first
+            const [slotDoc, invSnap, salesSnap, debtsSnap, expSnap, settingsSnap] = await Promise.all([
+                db.collection('storage_slots').doc(prefix).get(),
+                db.collection('storage_slots').doc(prefix).collection('inventory').get(),
+                db.collection('storage_slots').doc(prefix).collection('sales').get(),
+                db.collection('storage_slots').doc(prefix).collection('debts').get(),
+                db.collection('storage_slots').doc(prefix).collection('expenses').get(),
+                db.collection('storage_slots').doc(prefix).collection('settings').doc('general').get()
+            ]);
+
+            // Handle empty slot without touching current data
+            const loadedInventory = [];
+            invSnap.forEach(doc => loadedInventory.push({ id: doc.id, ...doc.data() }));
+
+            const loadedSales = [];
+            salesSnap.forEach(doc => loadedSales.push({ id: doc.id, ...doc.data() }));
+
+            const loadedDebts = [];
+            debtsSnap.forEach(doc => loadedDebts.push({ id: doc.id, ...doc.data() }));
+
+            const loadedExpenses = [];
+            expSnap.forEach(doc => loadedExpenses.push({ id: doc.id, ...doc.data() }));
+
+            const slotMeta = slotDoc.exists ? (slotDoc.data() || {}) : {};
+
+            const hasAnyData = loadedInventory.length > 0 || loadedSales.length > 0 || loadedDebts.length > 0 || loadedExpenses.length > 0 || settingsSnap.exists;
+            if (!hasAnyData) {
+                const confirmClear = confirm(
+                    `Workspace ${slotNumber} is EMPTY.\n\n` +
+                    `Do you want to CLEAR ALL current data and start fresh?\n\n` +
+                    `⚠️ This will delete:\n` +
+                    `- All inventory items\n` +
+                    `- All sales records\n` +
+                    `- All debts\n` +
+                    `- All expenses\n\n` +
+                    `This CANNOT be undone!`
+                );
+
+                if (!confirmClear) return;
+                const doubleConfirm = confirm('Are you REALLY sure? Type OK to continue...');
+                if (!doubleConfirm) return;
+
+                this.showNotification('Clearing all data... Please wait.', 'info');
+
+                // Clear current collections
+                const clearSalesSnap = await db.collection('sales').get();
+                if (!clearSalesSnap.empty) {
+                    const batch = db.batch();
+                    clearSalesSnap.docs.forEach(doc => batch.delete(doc.ref));
+                    await batch.commit();
+                }
+
+                const clearInvSnap = await db.collection('inventory').get();
+                if (!clearInvSnap.empty) {
+                    const batch = db.batch();
+                    clearInvSnap.docs.forEach(doc => batch.delete(doc.ref));
+                    await batch.commit();
+                }
+
+                const clearDebtsSnap = await db.collection('debts').get();
+                if (!clearDebtsSnap.empty) {
+                    const batch = db.batch();
+                    clearDebtsSnap.docs.forEach(doc => batch.delete(doc.ref));
+                    await batch.commit();
+                }
+
+                const clearExpSnap = await db.collection('expenses').get();
+                if (!clearExpSnap.empty) {
+                    const batch = db.batch();
+                    clearExpSnap.docs.forEach(doc => batch.delete(doc.ref));
+                    await batch.commit();
+                }
+
+                await db.collection('settings').doc('general').set({
+                    receiptNumber: 1000,
+                    categories: ['engine', 'electrical', 'body', 'brake', 'suspension', 'transmission', 'exhaust', 'other']
+                });
+
+                localStorage.removeItem('motorPartsDebts');
+                localStorage.removeItem('motorPartsHistory');
+                localStorage.removeItem('lowStockThreshold');
+                sessionStorage.removeItem('currentCart');
+
+                this.showNotification('All data cleared! Refreshing...', 'success');
+                setTimeout(() => { window.location.reload(); }, 1500);
+                return;
+            }
+
+            // Only AFTER successful reads+verification: delete current data
+            this.showNotification('Clearing current data... (will restore immediately)', 'info');
+
+            const salesNow = await db.collection('sales').get();
+            if (!salesNow.empty) {
+                const batch = db.batch();
+                salesNow.docs.forEach(doc => batch.delete(doc.ref));
+                await batch.commit();
+            }
+
+            const invNow = await db.collection('inventory').get();
+            if (!invNow.empty) {
+                const batch = db.batch();
+                invNow.docs.forEach(doc => batch.delete(doc.ref));
+                await batch.commit();
+            }
+
+            const debtsNow = await db.collection('debts').get();
+            if (!debtsNow.empty) {
+                const batch = db.batch();
+                debtsNow.docs.forEach(doc => batch.delete(doc.ref));
+                await batch.commit();
+            }
+
+            const expNow = await db.collection('expenses').get();
+            if (!expNow.empty) {
+                const batch = db.batch();
+                expNow.docs.forEach(doc => batch.delete(doc.ref));
+                await batch.commit();
+            }
+
+            // Restore from memory snapshot
+            this.showNotification('Restoring ' + loadedInventory.length + ' items...', 'info');
+
+            for (const item of loadedInventory) {
+                await db.collection('inventory').doc(String(item.id)).set(item);
+            }
+            for (const sale of loadedSales) {
+                await db.collection('sales').doc(String(sale.id)).set(sale);
+            }
+            for (const debt of loadedDebts) {
+                await db.collection('debts').doc(String(debt.id)).set(debt);
+            }
+            for (const expense of loadedExpenses) {
+                await db.collection('expenses').doc(String(expense.id)).set(expense);
+            }
+
+            if (settingsSnap.exists) {
+                await db.collection('settings').doc('general').set(settingsSnap.data());
+            }
+
+            if (slotMeta.localDebts) {
+                localStorage.setItem('motorPartsDebts', slotMeta.localDebts);
+            }
+            if (slotMeta.history) {
+                localStorage.setItem('motorPartsHistory', slotMeta.history);
+            }
+
+            await this.loadFromFirestore();
+            this.renderInventory();
+            this.updateCart();
+
+            this.showNotification(`✅ Slot ${slotNumber} loaded! Refreshing...`, 'success');
+            setTimeout(() => location.reload(), 1500);
+
+        } catch (error) {
+            console.error('Load error:', error);
+            alert('Load failed: ' + (error?.message || error) + '\n\nYour current data has NOT been modified.');
+        }
+
+        return;
+
+
+        if (!confirm(`⚠️ LOAD FROM SLOT ${slotNumber}?\n\nThis will REPLACE ALL current data with the data from Slot ${slotNumber}.\nCurrent data will be lost!\n\nAre you sure?`)) {
+            return;
+        }
+
+        try {
+            const prefix = 'slot' + slotNumber;
+            const slotDoc = await db.collection('storage_slots').doc(prefix).get();
+
+            // If slot is empty, offer to start fresh
+
+            if (!slotDoc.exists) {
+                const confirmClear = confirm(
+                    `Workspace ${slotNumber} is EMPTY.\n\n` +
+                    `Do you want to CLEAR ALL current data and start fresh?\n\n` +
+                    `⚠️ This will delete:\n` +
+                    `- All inventory items\n` +
+                    `- All sales records\n` +
+                    `- All debts\n` +
+                    `- All expenses\n\n` +
+                    `This CANNOT be undone!`
+                );
+
+                if (!confirmClear) return;
+
+                const doubleConfirm = confirm('Are you REALLY sure? Type OK to continue...');
+                if (!doubleConfirm) return;
+
+                this.showNotification('Clearing all data... Please wait.', 'info');
+
+                // Clear sales
+                const salesSnap = await db.collection('sales').get();
+                if (!salesSnap.empty) {
+                    const batch = db.batch();
+                    salesSnap.docs.forEach(doc => batch.delete(doc.ref));
+                    await batch.commit();
+                }
+
+                // Clear inventory
+                const invSnap = await db.collection('inventory').get();
+                if (!invSnap.empty) {
+                    const batch = db.batch();
+                    invSnap.docs.forEach(doc => batch.delete(doc.ref));
+                    await batch.commit();
+                }
+
+                // Clear debts
+                const debtSnap = await db.collection('debts').get();
+                if (!debtSnap.empty) {
+                    const batch = db.batch();
+                    debtSnap.docs.forEach(doc => batch.delete(doc.ref));
+                    await batch.commit();
+                }
+
+                // Clear expenses
+                const expSnap = await db.collection('expenses').get();
+                if (!expSnap.empty) {
+                    const batch = db.batch();
+                    expSnap.docs.forEach(doc => batch.delete(doc.ref));
+                    await batch.commit();
+                }
+
+                // Reset settings
+                await db.collection('settings').doc('general').set({
+                    receiptNumber: 1000,
+                    categories: ['engine', 'electrical', 'body', 'brake', 'suspension', 'transmission', 'exhaust', 'other']
+                });
+
+                // Clear localStorage
+                localStorage.removeItem('motorPartsDebts');
+                localStorage.removeItem('motorPartsHistory');
+                localStorage.removeItem('lowStockThreshold');
+                sessionStorage.removeItem('currentCart');
+
+                this.showNotification('All data cleared! Refreshing...', 'success');
+                setTimeout(() => { window.location.reload(); }, 1500);
+                return;
+            }
+
+            const slotData = slotDoc.data();
+
+            const salesSnapshot = await db.collection('sales').get();
+            const salesBatch = db.batch();
+            salesSnapshot.docs.forEach(doc => salesBatch.delete(doc.ref));
+            await salesBatch.commit();
+
+            const invSnapshot = await db.collection('inventory').get();
+            const invBatch = db.batch();
+            invSnapshot.docs.forEach(doc => invBatch.delete(doc.ref));
+            await invBatch.commit();
+
+            const debtsSnapshot = await db.collection('debts').get();
+            const debtsBatch = db.batch();
+            debtsSnapshot.docs.forEach(doc => debtsBatch.delete(doc.ref));
+            await debtsBatch.commit();
+
+            const expSnapshot = await db.collection('expenses').get();
+            const expBatch = db.batch();
+            expSnapshot.docs.forEach(doc => expBatch.delete(doc.ref));
+            await expBatch.commit();
+
+            if (slotData.sales && slotData.sales.length > 0) {
+                const restoreSalesBatch = db.batch();
+                slotData.sales.forEach(sale => {
+                    const docRef = db.collection('sales').doc(sale.id || undefined);
+                    const { id, ...saleData } = sale;
+                    restoreSalesBatch.set(docRef, saleData);
+                });
+                await restoreSalesBatch.commit();
+            }
+
+            if (slotData.inventory && slotData.inventory.length > 0) {
+                const restoreInvBatch = db.batch();
+                slotData.inventory.forEach(item => {
+                    const docRef = db.collection('inventory').doc(item.id || undefined);
+                    const { id, ...itemData } = item;
+                    restoreInvBatch.set(docRef, itemData);
+                });
+                await restoreInvBatch.commit();
+            }
+
+            if (slotData.debts && slotData.debts.length > 0) {
+                const restoreDebtsBatch = db.batch();
+                slotData.debts.forEach(debt => {
+                    const docRef = db.collection('debts').doc(debt.id || undefined);
+                    const { id, ...debtData } = debt;
+                    restoreDebtsBatch.set(docRef, debtData);
+                });
+                await restoreDebtsBatch.commit();
+            }
+
+            if (slotData.expenses && slotData.expenses.length > 0) {
+                const restoreExpBatch = db.batch();
+                slotData.expenses.forEach(expense => {
+                    const docRef = db.collection('expenses').doc(expense.id || undefined);
+                    const { id, ...expData } = expense;
+                    restoreExpBatch.set(docRef, expData);
+                });
+                await restoreExpBatch.commit();
+            }
+
+            if (slotData.settings) {
+                await db.collection('settings').doc('general').set(slotData.settings);
+            }
+
+            if (slotData.localDebts) {
+                localStorage.setItem('motorPartsDebts', JSON.stringify(slotData.localDebts));
+            }
+            if (slotData.history) {
+                localStorage.setItem('motorPartsHistory', JSON.stringify(slotData.history));
+            }
+
+            await this.loadFromFirestore();
+            this.renderInventory();
+            this.updateCart();
+            this.showNotification(`Slot ${slotNumber} loaded successfully! Page will refresh.`, 'success');
+
+            setTimeout(() => {
+                location.reload();
+            }, 2000);
+
+        } catch (error) {
+            console.error('Error loading from slot:', error);
+            alert('Error loading from slot. Please try again.');
+        }
+    }
+
+    async deleteSlot(slotNumber) {
+        if (!this.isAdmin()) {
+            alert('Only Admin can use storage slots.');
+            return;
+        }
+
+        if (!confirm(`Delete data in Slot ${slotNumber}? This cannot be undone.`)) {
+            return;
+        }
+
+        try {
+            await db.collection('storage_slots').doc(`slot${slotNumber}`).delete();
+            
+            // also remove old legacy slot doc if it exists
+            await db.collection('storage_slots').doc(`slot_${slotNumber}`).delete().catch(() => {});
+        
+            this.updateSlotDisplay();
+            this.showNotification(`Slot ${slotNumber} deleted.`, 'success');
+        } catch (error) {
+            console.error('Error deleting slot:', error);
+            alert('Error deleting slot.');
+        }
+    }
+
+    async updateSlotDisplay() {
+        try {
+            for (let i = 1; i <= 3; i++) {
+                const slotDoc = await db.collection('storage_slots').doc(`slot_${i}`).get();
+
+                if (slotDoc.exists) {
+                    const data = slotDoc.data();
+                    const metadata = data.metadata || {};
+                    const date = metadata.savedAt ? new Date(metadata.savedAt).toLocaleString() : 'Unknown';
+
+                    const dateEl = document.getElementById(`slot${i}Date`);
+                    const salesEl = document.getElementById(`slot${i}Sales`);
+                    const itemsEl = document.getElementById(`slot${i}Items`);
+                    const debtsEl = document.getElementById(`slot${i}Debts`);
+
+                    if (dateEl) dateEl.textContent = date;
+                    if (salesEl) salesEl.textContent = metadata.salesCount || 0;
+                    if (itemsEl) itemsEl.textContent = metadata.itemsCount || 0;
+                    if (debtsEl) debtsEl.textContent = metadata.debtsCount || 0;
+                } else {
+                    const dateEl = document.getElementById(`slot${i}Date`);
+                    const salesEl = document.getElementById(`slot${i}Sales`);
+                    const itemsEl = document.getElementById(`slot${i}Items`);
+                    const debtsEl = document.getElementById(`slot${i}Debts`);
+
+                    if (dateEl) dateEl.textContent = 'Empty';
+                    if (salesEl) salesEl.textContent = '0';
+                    if (itemsEl) itemsEl.textContent = '0';
+                    if (debtsEl) debtsEl.textContent = '0';
+                }
+            }
+        } catch (error) {
+            console.error('Error updating slot display:', error);
+        }
+    }
+
+    isAdmin() {
+        const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
+        return currentUser.role === 'admin';
+    }
+
+    async processReturn() {
+        if (!this.currentReturnSale) return;
+
+        const returnedItems = [];
+        let totalRefund = 0;
+
+        this.currentReturnSale.items.forEach((item, index) => {
+            const checkbox = document.getElementById(`returnItem${index}`);
+            const qtyInput = document.getElementById(`returnQty${index}`);
+
+            if (checkbox && checkbox.checked) {
+                const returnQty = parseInt(qtyInput.value) || 0;
+                if (returnQty > 0) {
+                    const actualQty = Math.min(returnQty, item.quantity);
+                    returnedItems.push({
+                        ...item,
+                        returnedQuantity: actualQty
+                    });
+                    totalRefund += item.price * actualQty;
+                }
+            }
+        });
+
+        if (returnedItems.length === 0) {
+            alert('Please select at least one item to return.');
+            return;
+        }
+
+        const confirmReturn = confirm(
+            `Process return for Receipt #${this.currentReturnSale.receiptNumber}?\n\n` +
+            `Refund Amount: ₱${totalRefund.toFixed(2)}\n\n` +
+            `This will return items to inventory and cannot be undone.`
+        );
+
+        if (!confirmReturn) return;
+
+        try {
+            for (const item of returnedItems) {
+                if (!item.isCustom && item.id) {
+                    await db.collection('inventory').doc(item.id.toString()).update({
+                        stock: firebase.firestore.FieldValue.increment(item.returnedQuantity)
+                    });
+
+                    const localItem = this.inventory.find(i => i.id === item.id);
+                    if (localItem) {
+                        localItem.stock += item.returnedQuantity;
+                    }
+                }
+            }
+
+            const returnRecord = {
+                originalReceiptNumber: this.currentReturnSale.receiptNumber,
+                originalDate: this.currentReturnSale.date,
+                returnDate: new Date().toISOString(),
+                cashier: localStorage.getItem('cashierName') || 'Unknown',
+                customer: this.currentReturnSale.customer || 'Walk-in',
+                returnedItems: returnedItems,
+                refundTotal: totalRefund,
+                originalTotal: this.currentReturnSale.total,
+                paymentMethod: this.currentReturnSale.paymentMethod
+            };
+
+            await db.collection('returns').add(returnRecord);
+
+            await db.collection('sales').doc(this.currentReturnSale.id).update({
+                status: 'returned',
+                returnedAt: new Date().toISOString(),
+                returnedBy: localStorage.getItem('cashierName') || 'Unknown'
+            });
+
+            this.renderInventory();
+            this.closeAllModals();
+            this.currentReturnSale = null;
+            this.showNotification(`Return processed! ₱${totalRefund.toFixed(2)} refunded. Stock restored.`, 'success');
+
+        } catch (error) {
+            console.error('Error processing return:', error);
+            alert('Error processing return. Please try again.');
         }
     }
 }

@@ -17,16 +17,43 @@ class CheckoutSystem {
         this.setupEventListeners();
         this.updateCartDisplay();
         this.loadCartFromSession();
+
+        // Display cashier name and position
+        const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
+        const cashierName = currentUser.name || localStorage.getItem('cashierName') || 'Cashier';
+        const cashierRole = currentUser.role || 'cashier';
+
+        const nameEl = document.getElementById('cashierName');
+        const posEl = document.getElementById('cashierPosition');
+
+        const roleLabels = { admin: 'Admin', manager: 'Manager', cashier: 'Cashier' };
+        const displayRole = roleLabels[String(cashierRole).toLowerCase()] || cashierRole;
+
+        if (nameEl) nameEl.textContent = cashierName;
+        if (posEl) posEl.textContent = displayRole;
+
+        // Also update the store-info span to show properly
+        const storeInfo = document.querySelector('.store-info');
+        if (storeInfo) {
+            storeInfo.innerHTML = `Store #001 | ${displayRole}: ${cashierName}`;
+        }
+
     }
 
-    loadData() {
-        const savedSales = localStorage.getItem('motorPartsSales');
-        const savedInventory = localStorage.getItem('motorPartsInventory');
-        const savedReceiptNum = localStorage.getItem('motorPartsReceiptNum');
-        
-        if (savedSales) this.salesHistory = JSON.parse(savedSales);
-        if (savedInventory) this.inventory = JSON.parse(savedInventory);
-        if (savedReceiptNum) this.receiptNumber = parseInt(savedReceiptNum);
+
+
+async loadData() {
+        try {
+            const settingsDoc = await db.collection('settings').doc('general').get();
+            if (settingsDoc.exists) {
+                const settings = settingsDoc.data();
+                if (settings.receiptNumber) {
+                    this.receiptNumber = settings.receiptNumber;
+                }
+            }
+        } catch (error) {
+            console.error('Error loading data:', error);
+        }
     }
 
     loadCartFromSession() {
@@ -214,31 +241,40 @@ class CheckoutSystem {
                     <p>Cart is empty</p>
                     <p class="sub-text">Add items from inventory first</p>
                 </div>`;
+            cartCount.textContent = `0 items`;
         } else {
-            cartItems.innerHTML = this.cart.map(item => `
+            cartItems.innerHTML = this.cart.map(item => {
+                const itemTotal = item.price * item.quantity;
+                return `
                 <div class="cart-item">
                     <div class="cart-item-info">
-                        <div class="cart-item-name">${item.name}</div>
+                        <div class="cart-item-name">${this.escapeHtml(item.name)}</div>
                         <div class="cart-item-part">${item.partNumber} ${item.isCustom ? '(Custom)' : ''}</div>
-                        <div class="cart-item-price">₱${item.price.toFixed(2)} each</div>
-                    <div class="cart-item-quantity">
-                        <button class="qty-btn" onclick="checkoutSystem.updateCartItemQuantity(${item.id}, ${item.quantity - 1})">-</button>
-                        <input type="number" class="qty-input" value="${item.quantity}" 
-                               onchange="checkoutSystem.updateCartItemQuantity(${item.id}, this.value)" 
-                               min="1">
-                        <button class="qty-btn" onclick="checkoutSystem.updateCartItemQuantity(${item.id}, ${item.quantity + 1})">+</button>
+                        <div class="cart-item-price-each">₱${item.price.toFixed(2)} each</div>
                     </div>
-                    <div class="cart-item-total">₱${(item.price * item.quantity).toFixed(2)}</div>
-                    <button class="cart-item-remove" onclick="checkoutSystem.removeFromCart(${item.id})">
-                        <i class="fas fa-times"></i>
-                    </button>
+                    <div class="cart-item-right">
+                        <div class="cart-item-calculation">
+                            <div class="cart-item-price-total">₱${itemTotal.toFixed(2)}</div>
+                            <div class="cart-item-price-breakdown">₱${item.price.toFixed(2)} × ${item.quantity}</div>
+                        </div>
+                        <div class="cart-item-quantity">
+                            <button class="qty-btn" onclick="checkoutSystem.updateCartItemQuantity(${item.id}, ${item.quantity - 1})">−</button>
+                            <input type="number" class="qty-input" value="${item.quantity}" 
+                                   onchange="checkoutSystem.updateCartItemQuantity(${item.id}, parseInt(this.value) || 1)" 
+                                   min="1">
+                            <button class="qty-btn" onclick="checkoutSystem.updateCartItemQuantity(${item.id}, ${item.quantity + 1})">+</button>
+                        </div>
+                        <button class="cart-item-remove" onclick="checkoutSystem.removeFromCart(${item.id})">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                    </div>
                 </div>
-            `).join('');
-        }
+            `;
+            }).join('');
 
-        // Update cart count
-        const totalItems = this.cart.reduce((sum, item) => sum + item.quantity, 0);
-        cartCount.textContent = `${totalItems} item${totalItems !== 1 ? 's' : ''}`;
+            const totalItems = this.cart.reduce((sum, item) => sum + item.quantity, 0);
+            cartCount.textContent = `${totalItems} item${totalItems !== 1 ? 's' : ''}`;
+        }
 
         // Update summary
         const subtotal = this.calculateSubtotal();
@@ -251,9 +287,19 @@ class CheckoutSystem {
         document.getElementById('total').textContent = `₱${total.toFixed(2)}`;
         
         // Reset change display
-        document.getElementById('changeAmount').textContent = '₱0.00';
-        document.getElementById('changeDisplay').style.display = 'none';
+        const changeAmount = document.getElementById('changeAmount');
+        const changeDisplay = document.getElementById('changeDisplay');
+        if (changeAmount) changeAmount.textContent = '₱0.00';
+        if (changeDisplay) changeDisplay.style.display = 'none';
     }
+
+    // Add this helper method to prevent XSS
+    escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
 
     async processPayment() {
         if (this.cart.length === 0) {
@@ -282,44 +328,27 @@ class CheckoutSystem {
                 change: amountReceived > total ? amountReceived - total : 0,
                 remainingBalance: remainingBalance
             };
-        } else if (this.paymentMethod === 'card') {
+} else if (this.paymentMethod === 'card') {
             const cardNumber = document.getElementById('cardNumber').value.trim();
-            if (!cardNumber) {
-                alert('Please enter card number');
-                return;
-            }
-            paymentInfo = {
-                cardLastFour: cardNumber.slice(-4),
-                cardExpiry: document.getElementById('cardExpiry').value,
-                cardType: 'Credit/Debit Card'
-            };
+            if (!cardNumber) { alert('Please enter card number'); return; }
+            paymentInfo = { cardLastFour: cardNumber.slice(-4), cardExpiry: document.getElementById('cardExpiry').value, cardType: 'Credit/Debit Card' };
         } else if (this.paymentMethod === 'gcash') {
             const refNumber = document.getElementById('referenceNumber').value.trim();
-            if (!refNumber) {
-                alert('Please enter GCash reference number');
-                return;
-            }
-            paymentInfo = {
-                referenceNumber: refNumber,
-                paymentType: 'GCash'
-            };
+            if (!refNumber) { alert('Please enter GCash reference number'); return; }
+            paymentInfo = { referenceNumber: refNumber, paymentType: 'GCash' };
         } else if (this.paymentMethod === 'bank_transfer') {
             const bankName = document.getElementById('bankName').value;
             const bankRef = document.getElementById('bankReference').value.trim();
-            if (!bankName || !bankRef) {
-                alert('Please complete bank transfer details');
-                return;
-            }
-            paymentInfo = {
-                bankName: bankName,
-                referenceNumber: bankRef,
-                paymentType: 'Bank Transfer'
-            };
+            if (!bankName || !bankRef) { alert('Please complete bank transfer details'); return; }
+            paymentInfo = { bankName: bankName, referenceNumber: bankRef, paymentType: 'Bank Transfer' };
         }
 
+// Get current receipt number BEFORE incrementing
+        const currentReceiptNumber = this.receiptNumber;
+        
         // Create transaction record
         const transaction = {
-            receiptNumber: this.receiptNumber,
+            receiptNumber: currentReceiptNumber,
             date: new Date().toISOString(),
             cashier: localStorage.getItem('cashierName') || 'Unknown',
             customer: document.getElementById('customerName').value || 'Walk-in Customer',
@@ -331,66 +360,103 @@ class CheckoutSystem {
             tax: 0,
             total: total,
             paymentMethod: this.paymentMethod,
+
             paymentInfo: paymentInfo,
             remainingBalance: remainingBalance,
             isPartialPayment: remainingBalance > 0
         };
 
-        // If there's remaining balance, store as debt
-        if (remainingBalance > 0) {
-            this.saveDebt(transaction);
-        }
+        // Increment receipt number for NEXT sale
+        this.receiptNumber++;
 
-        // Update inventory stock
-        this.cart.forEach(cartItem => {
-            if (!cartItem.isCustom) {
-                const inventoryItem = this.inventory.find(item => item.id === cartItem.id);
-                if (inventoryItem) {
-                    inventoryItem.stock = Math.max(0, inventoryItem.stock - cartItem.quantity);
-                }
-            }
-        });
+        // Determine transaction status for sales doc
+        const transactionStatus = remainingBalance > 0 ? (paymentInfo.amountReceived === 0 ? 'pending_debt' : 'partial') : 'completed';
 
-        // Save transaction to Firestore
+        // Persist to Firestore
         try {
-            await db.collection('sales').doc(transaction.receiptNumber.toString()).set(transaction);
-            this.cart.forEach(async (cartItem) => {
+            // Always save a sales document, with correct status + amounts.
+            const salesDoc = {
+                ...transaction,
+                status: transactionStatus,
+                amountPaid: paymentInfo.amountReceived || 0,
+                remainingBalance: remainingBalance,
+                total: total, // full sale total
+            };
+
+            const docRef = await db.collection('sales').add(salesDoc);
+            salesDoc.id = docRef.id;
+
+            // Update inventory stock (only if items are taken)
+            for (const cartItem of this.cart) {
                 if (!cartItem.isCustom) {
                     await db.collection('inventory').doc(cartItem.id.toString()).update({
                         stock: firebase.firestore.FieldValue.increment(-cartItem.quantity)
                     });
                 }
-            });
+            }
+
+            // Save debt record if there's remaining balance
+            if (remainingBalance > 0) {
+                await this.saveDebtRecord(salesDoc);
+            }
+
+            // Increment receipt number for next sale (already done above)
             await db.collection('settings').doc('general').set({
                 receiptNumber: this.receiptNumber
             }, { merge: true });
         } catch (error) {
             console.error('Error saving transaction:', error);
+            alert('Error processing transaction. Please try again.');
         }
-        
-        this.salesHistory.unshift(transaction);
-        this.receiptNumber++;
-        
+
         // Clear session cart
         sessionStorage.removeItem('currentCart');
-        
+
         // Show receipt
-        this.showReceipt(transaction);
+        this.showReceipt({
+            ...transaction,
+            status: transactionStatus,
+            amountPaid: paymentInfo.amountReceived || 0,
+            remainingBalance: remainingBalance,
+        });
     }
 
-    saveDebt(transaction) {
+    async saveDebtRecord(transaction) {
+        const amountPaid = transaction.amountPaid || 0;
+        const remaining = transaction.remainingBalance || 0;
+
+        // debts.status: pending | partial | paid
+        const debtStatus = remaining <= 0 ? 'paid' : (amountPaid > 0 ? 'partial' : 'pending');
+
+        const debtRecord = {
+            receiptNumber: transaction.receiptNumber,
+            originalDate: transaction.date,
+            customer: transaction.customer,
+            vehicle: transaction.vehicle,
+            items: transaction.items,
+            totalAmount: transaction.total,
+            amountPaid: amountPaid,
+            remainingBalance: remaining,
+            status: debtStatus,
+            paymentHistory: [
+                {
+                    date: transaction.date,
+                    amount: amountPaid,
+                    method: transaction.paymentMethod,
+                    cashier: transaction.cashier,
+                }
+            ],
+            createdAt: new Date().toISOString(),
+        };
+
+        // Save to Firestore
+        await db.collection('debts').add(debtRecord);
+
+        // Also save to localStorage for offline access
         const debts = JSON.parse(localStorage.getItem('motorPartsDebts') || '[]');
         debts.push({
             id: Date.now(),
-            receiptNumber: transaction.receiptNumber,
-            customer: transaction.customer,
-            vehicle: transaction.vehicle,
-            total: transaction.total,
-            paid: transaction.paymentInfo.amountReceived,
-            balance: transaction.remainingBalance,
-            date: transaction.date,
-            items: transaction.items,
-            status: 'pending'
+            ...debtRecord,
         });
         localStorage.setItem('motorPartsDebts', JSON.stringify(debts));
     }

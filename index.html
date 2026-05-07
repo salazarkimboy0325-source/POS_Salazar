@@ -7,8 +7,7 @@
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <link rel="manifest" href="manifest.json">
-    <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <meta name="apple-mobile-web-app-title" content="SMP POS">
     <meta name="theme-color" content="#dc2626">
@@ -27,9 +26,9 @@
                 <span class="store-info">Store #001 | <span id="cashierPosition"></span>: <span id="cashierName">-</span></span>
             </div>
             <div class="header-center">
-                <div class="search-bar">
+                <div class="search-bar" id="searchBarContainer">
                     <i class="fas fa-search"></i>
-<input type="search" id="searchProduct" placeholder="Search parts, brands, vehicles..." autocomplete="off" name="productSearch">
+                    <input type="search" id="searchProduct" placeholder="Search parts, brands, vehicles..." autocomplete="off" name="productSearch">
                     <button id="clearSearch"><i class="fas fa-times"></i></button>
                 </div>
             </div>
@@ -112,6 +111,9 @@
                     <a href="checkout.html" class="checkout-btn">
                         <i class="fas fa-shopping-cart"></i> Proceed to Checkout
                     </a>
+<button class="clear-cart-btn" id="returnSaleBtn" style="margin-top: 8px; background: #d97706; border-color: #d97706; color: white;">
+                        <i class="fas fa-undo"></i> Return Sale
+                    </button>
                     <button class="clear-cart-btn" id="clearCartBtn">
                         <i class="fas fa-trash"></i> Clear Cart
                     </button>
@@ -709,8 +711,94 @@
                         </div>
                     </div>
                     
+                    <!-- Storage Slots -->
+<div class="settings-section">
+    <h3><i class="fas fa-database"></i> Storage Slots</h3>
+    <p style="color: #6b7280; font-size: 13px; margin-bottom: 15px;">Save or load complete system data. Only Admin can access.</p>
+    
+    <div class="storage-slots">
+        <div class="storage-slot" id="slot1">
+            <div class="slot-header">
+                <i class="fas fa-save"></i>
+                <strong>Slot 1</strong>
+                <span class="slot-date" id="slot1Date">Empty</span>
+            </div>
+            <div class="slot-info">
+                <span>Sales: <strong id="slot1Sales">0</strong></span>
+                <span>Items: <strong id="slot1Items">0</strong></span>
+                <span>Debts: <strong id="slot1Debts">0</strong></span>
+            </div>
+            <div class="slot-actions">
+                <button class="btn-primary btn-sm" onclick="pos.saveToSlot(1)">
+                    <i class="fas fa-download"></i> Save
+                </button>
+                <button class="btn-secondary btn-sm" onclick="pos.loadFromSlot(1)">
+                    <i class="fas fa-upload"></i> Load
+                </button>
+                <button class="btn-danger btn-sm" onclick="pos.deleteSlot(1)">
+                    <i class="fas fa-trash"></i>
+                </button>
+            </div>
+        </div>
+        
+        <div class="storage-slot" id="slot2">
+            <div class="slot-header">
+                <i class="fas fa-save"></i>
+                <strong>Slot 2</strong>
+                <span class="slot-date" id="slot2Date">Empty</span>
+            </div>
+            <div class="slot-info">
+                <span>Sales: <strong id="slot2Sales">0</strong></span>
+                <span>Items: <strong id="slot2Items">0</strong></span>
+                <span>Debts: <strong id="slot2Debts">0</strong></span>
+            </div>
+            <div class="slot-actions">
+                <button class="btn-primary btn-sm" onclick="pos.saveToSlot(2)">
+                    <i class="fas fa-download"></i> Save
+                </button>
+                <button class="btn-secondary btn-sm" onclick="pos.loadFromSlot(2)">
+                    <i class="fas fa-upload"></i> Load
+                </button>
+                <button class="btn-danger btn-sm" onclick="pos.deleteSlot(2)">
+                    <i class="fas fa-trash"></i>
+                </button>
+            </div>
+        </div>
+        
+        <div class="storage-slot" id="slot3">
+            <div class="slot-header">
+                <i class="fas fa-save"></i>
+                <strong>Slot 3</strong>
+                <span class="slot-date" id="slot3Date">Empty</span>
+            </div>
+            <div class="slot-info">
+                <span>Sales: <strong id="slot3Sales">0</strong></span>
+                <span>Items: <strong id="slot3Items">0</strong></span>
+                <span>Debts: <strong id="slot3Debts">0</strong></span>
+            </div>
+            <div class="slot-actions">
+                <button class="btn-primary btn-sm" onclick="pos.saveToSlot(3)">
+                    <i class="fas fa-download"></i> Save
+                </button>
+                <button class="btn-secondary btn-sm" onclick="pos.loadFromSlot(3)">
+                    <i class="fas fa-upload"></i> Load
+                </button>
+                <button class="btn-danger btn-sm" onclick="pos.deleteSlot(3)">
+                    <i class="fas fa-trash"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+    
+    <div style="margin-top: 15px; padding: 10px; background: #fef3c7; border-radius: 8px; border: 1px solid #fde68a;">
+        <p style="font-size: 12px; color: #92400e;">
+            <i class="fas fa-exclamation-triangle"></i>
+            <strong>Warning:</strong> Loading a slot will REPLACE all current data. Make sure to save current data first!
+        </p>
+    </div>
+</div>
+
                     <hr style="margin: 20px 0; border-color: var(--border);">
-                    
                     <!-- Danger Zone -->
                     <div class="settings-section">
                         <h3 style="color: #dc2626;"><i class="fas fa-exclamation-triangle"></i> Danger Zone</h3>
@@ -766,6 +854,41 @@
                 <div class="modal-footer">
                     <button class="btn-secondary close-modal-btn">Cancel</button>
                     <button class="btn-primary" id="saveEmployee">Save Employee</button>
+                </div>
+            </div>
+        </div>
+        <!-- Return Sale Modal -->
+        <div class="modal" id="returnModal">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2><i class="fas fa-undo"></i> Return Sale</h2>
+                    <button class="close-modal">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label>Receipt Number</label>
+                        <input type="number" id="returnReceiptNumber" placeholder="Enter receipt number">
+                    </div>
+                    <button class="btn-primary" id="searchReceiptBtn" style="width: 100%;">
+                        <i class="fas fa-search"></i> Find Sale
+                    </button>
+                    <div id="returnSaleDetails" style="margin-top: 15px; display: none;">
+                        <h4>Sale Details</h4>
+                        <div id="returnSaleInfo"></div>
+                        <div style="margin-top: 15px;">
+                            <h4>Items to Return</h4>
+                            <div id="returnItemsList"></div>
+                        </div>
+                        <div style="margin-top: 15px; text-align: right;">
+                            <strong>Total Refund: <span id="returnTotal" style="color: #dc2626;">₱0.00</span></strong>
+                        </div>
+                        <button class="btn-danger" id="processReturnBtn" style="width: 100%; margin-top: 10px;">
+                            <i class="fas fa-undo"></i> Process Return
+                        </button>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn-secondary close-modal-btn">Close</button>
                 </div>
             </div>
         </div>

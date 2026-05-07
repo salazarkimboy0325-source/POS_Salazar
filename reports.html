@@ -7,10 +7,10 @@
     <link rel="stylesheet" href="reports.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <link rel="manifest" href="manifest.json">
-    <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <meta name="apple-mobile-web-app-title" content="SMP POS">
-    <link rel="apple-touch-icon" href="/apple-icon-180x180.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <meta name="theme-color" content="#dc2626">
 </head>
 <body>
@@ -26,15 +26,25 @@
         }
     
     </script>
-    <header class="pos-header">
-        <div class="header-left">
-            <h1><i class="fas fa-motorcycle"></i> Salazar Motor Parts</h1>
-            <span class="store-info">Store #001 | <span id="cashierPosition"></span>: <span id="cashierName">-</span></span>
+<header class="pos-header">
+    <div class="header-left">
+        <h1><i class="fas fa-motorcycle"></i> Salazar Motor Parts</h1>
+        <span class="store-info">Store #001 | <span id="cashierPosition"></span>: <span id="cashierName">-</span></span>
+    </div>
+    <div class="header-center">
+        <div class="search-bar" style="opacity: 0; visibility: hidden; pointer-events: none;">
+            <i class="fas fa-search"></i>
+            <input type="search" placeholder="Search" disabled>
+            <button><i class="fas fa-times"></i></button>
         </div>
-        <div class="header-right">
-            <div class="date-time" id="dateTime"></div>
-        </div>
-    </header>
+    </div>
+    <div class="header-right">
+        <div class="date-time" id="dateTime"></div>
+        <a href="index.html" class="btn-icon" title="Back to POS">
+            <i class="fas fa-arrow-left"></i>
+        </a>
+    </div>
+</header>
     <div class="reports-container">
         <!-- Header -->
         <div class="reports-header">
@@ -358,6 +368,50 @@
                 </div>
             </div>
 
+<!-- Additional Sales -->
+            <div class="report-card full-width">
+                <div class="report-card-header">
+                    <h3><i class="fas fa-store-alt"></i> Additional Sales (Manual Entry)</h3>
+                    <button class="btn-primary" id="addAdditionalSaleBtn">
+                        <i class="fas fa-plus"></i> Add Sale
+                    </button>
+                </div>
+                <div class="expense-summary">
+                    <div class="expense-stat">
+                        <span>Total Additional Sales    </span>
+                        <strong id="totalAdditionalSales" style="color: #059669;">₱0.00</strong>
+                    </div>
+                    <div class="expense-stat">
+                        <span>Transactions</span>
+                        <strong id="additionalSalesCount">0</strong>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Description</th>
+                                <th>Category</th>
+                                <th>Payment Method</th>
+                                <th>Amount</th>
+                                <th>Cashier</th>
+                                <th>Notes</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="additionalSalesBody">
+                            <tr class="empty-state">
+                                <td colspan="8">
+                                    <i class="fas fa-store-alt"></i>
+                                    <p>No additional sales recorded</p>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
             <!-- Inventory Valuation -->
             <div class="report-card full-width">
                 <div class="report-card-header">
@@ -487,7 +541,7 @@
         </div>
     </div>
 
-    <!-- View Details Modal -->
+<!-- View Details Modal -->
     <div class="modal" id="detailsModal">
         <div class="modal-content modal-lg">
             <div class="modal-header">
@@ -499,6 +553,63 @@
             </div>
             <div class="modal-footer">
                 <button class="btn-secondary close-modal-btn">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Additional Sale Modal -->
+    <div class="modal" id="additionalSaleModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2><i class="fas fa-plus-circle"></i> Add Additional Sale</h2>
+                <button class="close-modal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>Date</label>
+                    <input type="date" id="additionalSaleDate">
+                </div>
+                <div class="form-group">
+                    <label>Description *</label>
+                    <input type="text" id="additionalSaleDescription" placeholder="e.g., Branch 2 Sales, Walk-in Customer">
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Category</label>
+                        <select id="additionalSaleCategory">
+                            <option value="walk_in">Walk-in Sale</option>
+                            <option value="branch">Branch Sale</option>
+                            <option value="online">Online Sale</option>
+                            <option value="wholesale">Wholesale</option>
+                            <option value="other">Other</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Payment Method</label>
+                        <select id="additionalSalePayment">
+                            <option value="cash">Cash</option>
+                            <option value="card">Card</option>
+                            <option value="gcash">GCash</option>
+                            <option value="bank_transfer">Bank Transfer</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Amount (₱) *</label>
+                    <input type="number" id="additionalSaleAmount" placeholder="0.00" step="0.01" min="0">
+                </div>
+                <div class="form-group">
+                    <label>Cashier/Staff</label>
+                    <input type="text" id="additionalSaleCashier" placeholder="Who made the sale?">
+                </div>
+                <div class="form-group">
+                    <label>Notes (Optional)</label>
+                    <textarea id="additionalSaleNotes" rows="2" placeholder="Additional details..."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary close-modal-btn">Cancel</button>
+                <button class="btn-primary" id="saveAdditionalSale">Save Sale</button>
             </div>
         </div>
     </div>

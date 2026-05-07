@@ -9,3 +9,4 @@ self.addEventListener('fetch', (event) => {
         return new Response('You are offline');
     }));
 });
+

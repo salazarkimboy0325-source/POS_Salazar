@@ -23,16 +23,23 @@ class ManagementSystem {
         // Display cashier name and position
         const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
         const cashierName = currentUser.name || localStorage.getItem('cashierName') || 'Cashier';
-        const cashierRole = currentUser.role || 'Cashier';
+        const cashierRole = currentUser.role || 'cashier';
 
         const nameEl = document.getElementById('cashierName');
         const posEl = document.getElementById('cashierPosition');
 
+        const roleLabels = { admin: 'Admin', manager: 'Manager', cashier: 'Cashier' };
+        const displayRole = roleLabels[String(cashierRole).toLowerCase()] || cashierRole;
+
         if (nameEl) nameEl.textContent = cashierName;
-        if (posEl) {
-            const roleLabels = { 'admin': 'Admin', 'manager': 'Manager', 'cashier': 'Cashier' };
-            posEl.textContent = roleLabels[cashierRole] || cashierRole;
+        if (posEl) posEl.textContent = displayRole;
+
+        // Also update the store-info span to show properly
+        const storeInfo = document.querySelector('.store-info');
+        if (storeInfo) {
+            storeInfo.innerHTML = `Store #001 | ${displayRole}: ${cashierName}`;
         }
+
     }
 
     async loadData() {

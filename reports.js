@@ -1,10 +1,11 @@
 // Reports System for Motor Parts POS
 
 class ReportsSystem {
-    constructor() {
+constructor() {
         this.salesHistory = [];
         this.inventory = [];
         this.expenses = [];
+        this.additionalSales = [];
         this.categories = [];
         this.currentDateRange = 'this_month';
         this.salesChart = null;
@@ -24,16 +25,23 @@ class ReportsSystem {
         // Display cashier name and position
         const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
         const cashierName = currentUser.name || localStorage.getItem('cashierName') || 'Cashier';
-        const cashierRole = currentUser.role || 'Cashier';
+        const cashierRole = currentUser.role || 'cashier';
 
         const nameEl = document.getElementById('cashierName');
         const posEl = document.getElementById('cashierPosition');
 
+        const roleLabels = { admin: 'Admin', manager: 'Manager', cashier: 'Cashier' };
+        const displayRole = roleLabels[String(cashierRole).toLowerCase()] || cashierRole;
+
         if (nameEl) nameEl.textContent = cashierName;
-        if (posEl) {
-            const roleLabels = { 'admin': 'Admin', 'manager': 'Manager', 'cashier': 'Cashier' };
-            posEl.textContent = roleLabels[cashierRole] || cashierRole;
+        if (posEl) posEl.textContent = displayRole;
+
+        // Also update the store-info span to show properly
+        const storeInfo = document.querySelector('.store-info');
+        if (storeInfo) {
+            storeInfo.innerHTML = `Store #001 | ${displayRole}: ${cashierName}`;
         }
+
     }
 
     async loadData() {
@@ -44,14 +52,27 @@ class ReportsSystem {
                 ...doc.data()
             }));
             
+            // Load ONLY non-returned sales
             const salesSnapshot = await db.collection('sales').get();
-            this.salesHistory = salesSnapshot.docs.map(doc => ({
-                receiptNumber: doc.id,
+            this.salesHistory = salesSnapshot.docs
+                .map(doc => ({ id: doc.id, ...doc.data() }))
+                .filter(sale => sale.status !== 'returned');
+
+            // Load returns separately for display
+            const returnsSnapshot = await db.collection('returns').get();
+            this.returns = returnsSnapshot.docs.map(doc => ({
+                id: doc.id,
                 ...doc.data()
             }));
             
-            const expensesSnapshot = await db.collection('expenses').get();
+const expensesSnapshot = await db.collection('expenses').get();
             this.expenses = expensesSnapshot.docs.map(doc => ({
+                id: doc.id,
+                ...doc.data()
+            }));
+            
+const additionalSalesSnapshot = await db.collection('additional_sales').get();
+            this.additionalSales = additionalSalesSnapshot.docs.map(doc => ({
                 id: doc.id,
                 ...doc.data()
             }));
@@ -100,7 +121,10 @@ class ReportsSystem {
         
         document.getElementById('exportTransactions')?.addEventListener('click', () => this.exportTransactions());
         document.getElementById('exportLowStock')?.addEventListener('click', () => this.exportLowStock());
-        document.getElementById('exportDebts')?.addEventListener('click', () => this.exportDebts());
+document.getElementById('exportDebts')?.addEventListener('click', () => this.exportDebts());
+        
+        document.getElementById('addAdditionalSaleBtn')?.addEventListener('click', () => this.openAdditionalSaleModal());
+document.getElementById('saveAdditionalSale')?.addEventListener('click', () => this.saveAdditionalSale());
         
         window.addEventListener('click', (e) => {
             if (e.target.classList.contains('modal')) {
@@ -196,7 +220,7 @@ class ReportsSystem {
         return category.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
     }
 
-    renderAllReports() {
+renderAllReports() {
         this.renderSummaryCards();
         this.renderTopSellingItems();
         this.renderLowStockAlert();
@@ -209,6 +233,7 @@ class ReportsSystem {
         this.renderHourlySales();
         this.renderSalesChart();
         this.renderDebts();
+        this.renderAdditionalSales();
     }
 
     showDailyReport() {
@@ -377,38 +402,108 @@ class ReportsSystem {
         if (dailySection) dailySection.scrollIntoView({ behavior: 'smooth' });
     }
 
+    getFilteredSales() {
+        const { startDate, endDate } = this.getDateRange();
+        return this.salesHistory.filter(sale => {
+            const saleDate = new Date(sale.date);
+            return saleDate >= startDate && saleDate <= endDate;
+        });
+    }
+
+    calculateTotalSalesAmount(sales) {
+        return sales.reduce((sum, sale) => {
+            if (sale.status === 'pending_debt') return sum;
+            if (sale.status === 'partial') return sum + (sale.amountPaid || 0);
+            if (sale.status === 'completed') return sum + (sale.total || 0);
+            // Backward compatibility with older docs
+            if (sale.isPartialPayment) return sum + (sale.paymentInfo?.amountReceived || 0);
+            return sum + (sale.total || 0);
+        }, 0);
+    }
+
+    calculateTotalItemsSold(sales) {
+        return sales.reduce((sum, sale) => {
+            if (sale.status === 'pending_debt') return sum;
+            if (sale.status === 'partial' || sale.status === 'completed') {
+                const itemsArray = sale.items || [];
+                return sum + itemsArray.reduce((itemSum, item) => itemSum + (item.quantity || 0), 0);
+            }
+            // Backward compatibility
+            if (sale.isPartialPayment) {
+                const itemsArray = sale.items || [];
+                return sum + itemsArray.reduce((itemSum, item) => itemSum + (item.quantity || 0), 0);
+            }
+            const itemsArray = sale.items || [];
+            return sum + itemsArray.reduce((itemSum, item) => itemSum + (item.quantity || 0), 0);
+        }, 0);
+    }
+
+    calculateDebtOutstanding() {
+        const debts = JSON.parse(localStorage.getItem('motorPartsDebts') || '[]');
+        return debts.reduce((sum, debt) => {
+            // debts.status: pending | partial | paid
+            if (debt.status === 'paid') return sum;
+            const remaining = debt.remainingBalance ?? debt.balance ?? 0;
+            return sum + (remaining || 0);
+        }, 0);
+    }
+
+    calculateDebtCollectedToday() {
+        const today = new Date().toDateString();
+        const debts = JSON.parse(localStorage.getItem('motorPartsDebts') || '[]');
+        return debts.reduce((sum, debt) => {
+            const history = debt.paymentHistory || [];
+            const paymentToday = history.filter(p => new Date(p.date).toDateString() === today)
+                .reduce((s, p) => s + (p.amount || 0), 0);
+            return sum + paymentToday;
+        }, 0);
+    }
+
     renderSummaryCards() {
         const sales = this.getFilteredSales();
         const expenses = this.getFilteredExpenses();
-        
-        const totalSales = sales.reduce((sum, sale) => sum + sale.total, 0);
+
+        const totalSales = this.calculateTotalSalesAmount(sales);
+        const totalTransactions = sales.filter(s => s.status !== 'pending_debt').length;
+
         document.getElementById('totalSales').textContent = `₱${totalSales.toFixed(2)}`;
-        document.getElementById('totalTransactions').textContent = `${sales.length} transactions`;
-        
-        const totalCost = sales.reduce((sum, sale) => {
-            return sum + sale.items.reduce((itemSum, item) => itemSum + ((item.cost || 0) * item.quantity), 0);
+        document.getElementById('totalTransactions').textContent = `${totalTransactions} transactions`;
+
+        // Calculate cost from items taken (exclude pending_debt items)
+        const costSales = sales.filter(s => s.status !== 'pending_debt');
+        const totalCost = costSales.reduce((sum, sale) => {
+            const itemsArray = sale.items || [];
+            return sum + itemsArray.reduce((itemSum, item) => itemSum + ((item.cost || 0) * (item.quantity || 0)), 0);
         }, 0);
-        const totalRevenue = totalSales - totalCost;
+
+        const grossProfit = totalSales - totalCost;
         const totalExpenses = expenses.reduce((sum, exp) => sum + (exp.amount || 0), 0);
-        const netProfit = totalRevenue - totalExpenses;
+        const netProfit = grossProfit - totalExpenses;
         const profitMargin = totalSales > 0 ? ((netProfit / totalSales) * 100) : 0;
-        
+
         document.getElementById('totalRevenue').textContent = `₱${netProfit.toFixed(2)}`;
         document.getElementById('profitMargin').textContent = `${profitMargin.toFixed(1)}% margin`;
-        
-        const uniqueCustomers = new Set(sales.map(s => s.customer).filter(n => n !== 'Walk-in Customer'));
+
+        const payingCustomers = sales.filter(s => s.status !== 'pending_debt');
+        const uniqueCustomers = new Set(payingCustomers.map(s => s.customer).filter(n => n && n !== 'Walk-in Customer'));
         document.getElementById('totalCustomers').textContent = uniqueCustomers.size;
-        
-        const totalItems = sales.reduce((sum, sale) => 
-            sum + sale.items.reduce((itemSum, item) => itemSum + item.quantity, 0), 0
-        );
+
+        const totalItems = this.calculateTotalItemsSold(sales);
         document.getElementById('totalItemsSold').textContent = totalItems;
-        
-        const averageSale = sales.length > 0 ? totalSales / sales.length : 0;
+
+        const averageSale = totalTransactions > 0 ? totalSales / totalTransactions : 0;
         document.getElementById('averageSale').textContent = `₱${averageSale.toFixed(2)}`;
-        
+
         const outOfStock = this.inventory.filter(item => item.stock === 0).length;
         document.getElementById('outOfStock').textContent = outOfStock;
+
+        const debtOutstanding = this.calculateDebtOutstanding();
+        const debtCollectedToday = this.calculateDebtCollectedToday();
+
+        const totalOutstandingEl = document.getElementById('totalOutstanding');
+        const collectedTodayEl = document.getElementById('collectedToday');
+        if (totalOutstandingEl) totalOutstandingEl.textContent = `₱${debtOutstanding.toFixed(2)}`;
+        if (collectedTodayEl) collectedTodayEl.textContent = `₱${debtCollectedToday.toFixed(2)}`;
     }
 
     renderTopSellingItems(categoryFilter = 'all') {
@@ -604,37 +699,172 @@ class ReportsSystem {
             `).join('');
     }
 
-    renderTransactions() {
+renderTransactions() {
         const sales = this.getFilteredSales();
+        const returnedSales = (this.returns || [])
+            .map(r => ({
+                id: r.originalReceiptNumber || r.id,
+                status: 'returned',
+                ...(r.originalSale || r)
+            }))
+            .filter(Boolean);
+
         const tbody = document.getElementById('transactionsBody');
-        
-        if (sales.length === 0) {
-            tbody.innerHTML = '<tr class="empty-state"><td colspan="9"><i class="fas fa-receipt"></i><p>No transactions found</p></td></tr>';
+
+        const allTransactions = [...sales, ...returnedSales].sort((a, b) =>
+            new Date(b.date || b.originalDate || b.returnDate) - new Date(a.date || a.originalDate || a.returnDate)
+        );
+
+        if (allTransactions.length === 0) {
+            tbody.innerHTML = '<tr class="empty-state"><td colspan="10"><i class="fas fa-receipt"></i><p>No transactions found</p></td></tr>';
             return;
         }
-        
-        tbody.innerHTML = sales.slice().reverse().map(sale => {
-            const totalCost = sale.items.reduce((sum, item) => sum + ((item.cost || 0) * item.quantity), 0);
-            const profit = sale.total - totalCost;
+
+        const statusConfig = {
+            'completed': { bg: '#ffffff', badge: 'PAID', badgeColor: '#059669', badgeBg: '#d1fae5', icon: 'fa-check-circle' },
+            'partial': { bg: '#eff6ff', badge: 'PARTIAL', badgeColor: '#2563eb', badgeBg: '#dbeafe', icon: 'fa-hourglass-half' },
+            'pending_debt': { bg: '#fffbeb', badge: 'PENDING DEBT', badgeColor: '#d97706', badgeBg: '#fef3c7', icon: 'fa-clock' },
+            'returned': { bg: '#fef2f2', badge: 'RETURNED', badgeColor: '#dc2626', badgeBg: '#fee2e2', icon: 'fa-undo' }
+        };
+
+        tbody.innerHTML = allTransactions.map(sale => {
+            const itemsArray = Array.isArray(sale.items) ? sale.items : [];
+            const totalCost = itemsArray.reduce(
+                (sum, item) => sum + ((item?.cost || 0) * (item?.quantity || 0)),
+                0
+            );
+
+            const status = sale.status || 'completed';
+            const config = statusConfig[status] || statusConfig.completed;
+            const isReturned = status === 'returned';
+
+            const saleTotal = sale.total || 0;
+            const profit = saleTotal - totalCost;
             const profitClass = profit >= 0 ? 'profit-positive' : 'profit-negative';
-            
+
+            let displayAmount = saleTotal;
+            let amountLabel = '';
+
+            if (status === 'partial') {
+                displayAmount = sale.amountPaid || 0;
+                amountLabel = ` (Paid: ₱${displayAmount.toFixed(2)} of ₱${saleTotal.toFixed(2)})`;
+            } else if (status === 'pending_debt') {
+                displayAmount = 0;
+                amountLabel = ` (Pending: ₱${saleTotal.toFixed(2)})`;
+            }
+
+            const showDebtPaymentBtn = status === 'partial' || status === 'pending_debt';
+
             return `
-                <tr>
-                    <td><strong>#${sale.receiptNumber}</strong></td>
-                    <td>${new Date(sale.date).toLocaleString()}</td>
+                <tr style="background: ${config.bg}; opacity: ${isReturned ? '0.8' : '1'};">
+                    <td><strong>#${sale.receiptNumber || 'N/A'}</strong></td>
+                    <td>${sale.date ? new Date(sale.date).toLocaleString() : '-'}</td>
                     <td>${sale.cashier || '-'}</td>
                     <td>${sale.customer || 'Walk-in'}</td>
                     <td>${sale.vehicle || '-'}</td>
-                    <td>${sale.items.length} items</td>
-                    <td>₱${sale.total.toFixed(2)}</td>
+                    <td>${itemsArray.length} items</td>
+                    <td>
+                        ₱${displayAmount.toFixed(2)}${amountLabel}
+                        ${sale.remainingBalance > 0 ? `<br><small style="color:#d97706;">Balance: ₱${sale.remainingBalance.toFixed(2)}</small>` : ''}
+                    </td>
                     <td><span class="payment-badge payment-${sale.paymentMethod || 'cash'}">${sale.paymentMethod || 'cash'}</span></td>
                     <td class="${profitClass}">₱${profit.toFixed(2)}</td>
+                    <td>
+                        ${isReturned
+                            ? '<span class="returned-badge"><i class="fas fa-undo"></i> RETURNED</span>'
+                            : `<button class="btn-danger btn-sm" onclick="reportsSystem.returnSale('${sale.id}', ${sale.receiptNumber})" title="Return Sale">
+                                <i class="fas fa-undo"></i> Return
+                              </button>`}
+                        ${showDebtPaymentBtn
+                            ? `<button class="btn-primary btn-sm" onclick="reportsSystem.makeDebtPayment('${sale.receiptNumber}')" title="Make Payment" style="margin-left: 6px;">
+                                <i class="fas fa-money-bill"></i>
+                              </button>`
+                            : ''}
+                    </td>
+                    <td>
+                        <span class="status-badge" style="background: ${config.badgeBg}; color: ${config.badgeColor}; padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;">
+                            <i class="fas ${config.icon}"></i>
+                            ${config.badge}
+                        </span>
+                    </td>
                 </tr>
             `;
         }).join('');
     }
 
-    renderExpenses() {
+    async returnSale(saleId, receiptNumber) {
+        if (!confirm(`Return Sale #${receiptNumber}?\n\nThis will return all items to stock and mark the sale as returned.`)) {
+            return;
+        }
+
+        try {
+// Find the sale - check both sales and debts
+            let saleDoc = await db.collection('sales').doc(saleId).get();
+            let collection = 'sales';
+            
+            // If not found in sales, check debts
+            if (!saleDoc.exists) {
+                saleDoc = await db.collection('debts').doc(saleId).get();
+                collection = 'debts';
+            }
+            
+            if (!saleDoc.exists) {
+                alert('Sale not found. Please check the receipt number.');
+                return;
+            }
+
+            const sale = saleDoc.data();
+
+            if (sale.status === 'returned') {
+                alert('This sale has already been returned.');
+                return;
+            }
+
+            // Return stock to inventory
+            if (sale.items) {
+                for (const item of sale.items) {
+                    if (!item.isCustom && item.id) {
+                        await db.collection('inventory').doc(item.id.toString()).update({
+                            stock: firebase.firestore.FieldValue.increment(item.quantity)
+                        });
+                    }
+                }
+            }
+
+            // Save return record
+            await db.collection('returns').add({
+                originalReceiptNumber: sale.receiptNumber,
+                originalDate: sale.date,
+                returnDate: new Date().toISOString(),
+                returnedBy: localStorage.getItem('cashierName') || 'Unknown',
+                items: sale.items,
+                refundTotal: sale.total,
+                originalTotal: sale.total,
+                paymentMethod: sale.paymentMethod,
+                collection: collection,
+                wasPartialPayment: sale.isPartialPayment || false,
+                amountPaid: sale.paymentInfo?.amountReceived || sale.total
+            });
+
+            // Mark as returned
+            await db.collection(collection).doc(saleId).update({
+                status: 'returned',
+                returnedAt: new Date().toISOString(),
+                returnedBy: localStorage.getItem('cashierName') || 'Unknown'
+            });
+
+// Remove from local array
+            this.salesHistory = this.salesHistory.filter(s => s.id !== saleId);
+            this.renderAllReports();
+            this.showNotification('Sale returned successfully! Stock has been restored.', 'success');
+
+        } catch (error) {
+            console.error('Error returning sale:', error);
+            alert('Error processing return.');
+        }
+    }
+
+renderExpenses() {
         const expenses = this.getFilteredExpenses();
         const tbody = document.getElementById('expensesBody');
         const totalExpenses = expenses.reduce((sum, exp) => sum + (exp.amount || 0), 0);
@@ -897,80 +1127,233 @@ class ReportsSystem {
         alert(`Expense Details:\n\nDate: ${new Date(expense.date).toLocaleDateString()}\nCategory: ${expense.category}\nDescription: ${expense.description}\nAmount: ₱${expense.amount.toFixed(2)}\nReference: ${expense.reference || '-'}\nNotes: ${expense.notes || '-'}`);
     }
 
-    renderDebts() {
-        const debts = JSON.parse(localStorage.getItem('motorPartsDebts') || '[]');
-        
-        const pendingDebts = debts.filter(d => d.status === 'pending');
-        const paidDebts = debts.filter(d => d.status === 'paid');
-        const totalOutstanding = pendingDebts.reduce((sum, d) => sum + d.balance, 0);
-        
-        const today = new Date().toDateString();
-        const collectedToday = debts
-            .filter(d => d.status === 'paid' && new Date(d.paidDate || d.date).toDateString() === today)
-            .reduce((sum, d) => sum + (d.total - (d.balance || 0)), 0);
-        
-        document.getElementById('totalOutstanding').textContent = `₱${totalOutstanding.toFixed(2)}`;
-        document.getElementById('pendingDebts').textContent = pendingDebts.length;
-        document.getElementById('paidDebtsCount').textContent = paidDebts.length;
-        document.getElementById('collectedToday').textContent = `₱${collectedToday.toFixed(2)}`;
-        document.getElementById('pendingTabCount').textContent = pendingDebts.length;
-        document.getElementById('paidTabCount').textContent = paidDebts.length;
-        
-        // Render pending table
-        const pendingTbody = document.getElementById('pendingDebtsBody');
+renderDebts() {
+    const debts = JSON.parse(localStorage.getItem('motorPartsDebts') || '[]');
+    
+    // Filter debts safely
+    const pendingDebts = debts.filter(d => d && d.status === 'pending');
+    const paidDebts = debts.filter(d => d && d.status === 'paid');
+    
+    // Calculate totals safely
+    const totalOutstanding = pendingDebts.reduce((sum, d) => sum + (d.remainingBalance || d.balance || 0), 0);
+    
+    const today = new Date().toDateString();
+    const collectedToday = debts
+        .filter(d => d && d.status === 'paid' && new Date(d.paidDate || d.date).toDateString() === today)
+        .reduce((sum, d) => sum + ((d.total || 0) - (d.remainingBalance || d.balance || 0)), 0);
+    
+    // Update DOM elements if they exist
+    const totalOutstandingEl = document.getElementById('totalOutstanding');
+    const pendingDebtsEl = document.getElementById('pendingDebts');
+    const paidDebtsCountEl = document.getElementById('paidDebtsCount');
+    const collectedTodayEl = document.getElementById('collectedToday');
+    const pendingTabCountEl = document.getElementById('pendingTabCount');
+    const paidTabCountEl = document.getElementById('paidTabCount');
+    
+    if (totalOutstandingEl) totalOutstandingEl.textContent = `₱${totalOutstanding.toFixed(2)}`;
+    if (pendingDebtsEl) pendingDebtsEl.textContent = pendingDebts.length;
+    if (paidDebtsCountEl) paidDebtsCountEl.textContent = paidDebts.length;
+    if (collectedTodayEl) collectedTodayEl.textContent = `₱${collectedToday.toFixed(2)}`;
+    if (pendingTabCountEl) pendingTabCountEl.textContent = pendingDebts.length;
+    if (paidTabCountEl) paidTabCountEl.textContent = paidDebts.length;
+    
+    // Render pending table
+    const pendingTbody = document.getElementById('pendingDebtsBody');
+    if (pendingTbody) {
         if (pendingDebts.length === 0) {
             pendingTbody.innerHTML = '<tr class="empty-state"><td colspan="8"><i class="fas fa-check-circle"></i><p>No pending debts</p></td></tr>';
         } else {
-            pendingTbody.innerHTML = pendingDebts.sort((a, b) => new Date(b.date) - new Date(a.date)).map(debt => `
-                <tr>
-                    <td><strong>#${debt.receiptNumber}</strong></td>
-                    <td>${new Date(debt.date).toLocaleDateString()}</td>
-                    <td>${debt.customer}</td>
-                    <td>₱${debt.total.toFixed(2)}</td>
-                    <td style="color: #059669;">₱${debt.paid.toFixed(2)}</td>
-                    <td style="color: #dc2626; font-weight: 700;">₱${debt.balance.toFixed(2)}</td>
-                    <td><span class="stock-badge out">PENDING</span></td>
-                    <td>
-                        <button class="btn-primary btn-sm" onclick="reportsSystem.markDebtAsPaid(${debt.id})">
-                            <i class="fas fa-check"></i> Pay
-                        </button>
-                    </td>
-                </tr>
-            `).join('');
+            pendingTbody.innerHTML = pendingDebts
+                .sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt))
+                .map(debt => {
+                    const receiptNum = debt.receiptNumber || 'N/A';
+                    const debtDate = debt.date || debt.createdAt || new Date().toISOString();
+                    const customerName = debt.customer || 'Unknown';
+                    const totalAmount = debt.totalAmount || debt.total || 0;
+                    const paidAmount = debt.amountPaid || debt.paid || 0;
+                    const balanceAmount = debt.remainingBalance || debt.balance || 0;
+                    
+                    return `
+                        <tr>
+                            <td><strong>#${receiptNum}</strong></td>
+                            <td>${new Date(debtDate).toLocaleDateString()}</td>
+                            <td>${customerName}</td>
+                            <td>₱${totalAmount.toFixed(2)}</td>
+                            <td style="color: #059669;">₱${paidAmount.toFixed(2)}</td>
+                            <td style="color: #dc2626; font-weight: 700;">₱${balanceAmount.toFixed(2)}</td>
+                            <td><span class="stock-badge out">PENDING</span></td>
+                            <td>
+                                <button class="btn-primary btn-sm" onclick="reportsSystem.markDebtAsPaid(${debt.id || debt.receiptNumber})">
+                                    <i class="fas fa-check"></i> Pay
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
         }
-        
-        // Render paid table
-        const paidTbody = document.getElementById('paidDebtsBody');
+    }
+    
+    // Render paid table
+    const paidTbody = document.getElementById('paidDebtsBody');
+    if (paidTbody) {
         if (paidDebts.length === 0) {
             paidTbody.innerHTML = '<tr class="empty-state"><td colspan="8"><i class="fas fa-check-circle"></i><p>No paid debts</p></td></tr>';
         } else {
-            paidTbody.innerHTML = paidDebts.sort((a, b) => new Date(b.paidDate || b.date) - new Date(a.paidDate || a.date)).map(debt => `
-                <tr>
-                    <td><strong>#${debt.receiptNumber}</strong></td>
-                    <td>${new Date(debt.date).toLocaleDateString()}</td>
-                    <td>${debt.customer}</td>
-                    <td>₱${debt.total.toFixed(2)}</td>
-                    <td style="color: #059669;">₱${debt.total.toFixed(2)}</td>
-                    <td style="color: #059669; font-weight: 700;">PAID</td>
-                    <td><span class="stock-badge in">PAID</span></td>
-                    <td>${new Date(debt.paidDate || debt.date).toLocaleDateString()}</td>
-                </tr>
-            `).join('');
+            paidTbody.innerHTML = paidDebts
+                .sort((a, b) => new Date(b.paidDate || b.date || b.createdAt) - new Date(a.paidDate || a.date || a.createdAt))
+                .map(debt => {
+                    const receiptNum = debt.receiptNumber || 'N/A';
+                    const debtDate = debt.date || debt.createdAt || new Date().toISOString();
+                    const customerName = debt.customer || 'Unknown';
+                    const totalAmount = debt.totalAmount || debt.total || 0;
+                    const paidDate = debt.paidDate || debt.date || debt.createdAt || new Date().toISOString();
+                    
+                    return `
+                        <tr>
+                            <td><strong>#${receiptNum}</strong></td>
+                            <td>${new Date(debtDate).toLocaleDateString()}</td>
+                            <td>${customerName}</td>
+                            <td>₱${totalAmount.toFixed(2)}</td>
+                            <td style="color: #059669;">₱${totalAmount.toFixed(2)}</td>
+                            <td style="color: #059669; font-weight: 700;">PAID</td>
+                            <td><span class="stock-badge in">PAID</span></td>
+                            <td>${new Date(paidDate).toLocaleDateString()}</td>
+                        </tr>
+                    `;
+                }).join('');
         }
-        
-        // Tab switching
-        document.querySelectorAll('.debt-tab').forEach(tab => {
-            tab.onclick = function() {
-                document.querySelectorAll('.debt-tab').forEach(t => t.classList.remove('active'));
-                this.classList.add('active');
-                const tabType = this.dataset.tab;
-                document.getElementById('pendingDebtsTable').style.display = tabType === 'pending' ? 'block' : 'none';
-                document.getElementById('paidDebtsTable').style.display = tabType === 'paid' ? 'block' : 'none';
-            };
-        });
+    }
+    
+    // Tab switching
+    document.querySelectorAll('.debt-tab').forEach(tab => {
+        tab.onclick = function() {
+            document.querySelectorAll('.debt-tab').forEach(t => t.classList.remove('active'));
+            this.classList.add('active');
+            const tabType = this.dataset.tab;
+            const pendingTable = document.getElementById('pendingDebtsTable');
+            const paidTable = document.getElementById('paidDebtsTable');
+            if (pendingTable) pendingTable.style.display = tabType === 'pending' ? 'block' : 'none';
+            if (paidTable) paidTable.style.display = tabType === 'paid' ? 'block' : 'none';
+        };
+    });
+}
+
+    async makeDebtPayment(receiptNumber) {
+        const amount = prompt('Enter payment amount:', '');
+        if (amount === null) return;
+
+        const paymentAmount = parseFloat(amount);
+        if (isNaN(paymentAmount) || paymentAmount <= 0) {
+            alert('Invalid amount');
+            return;
+        }
+
+        try {
+            // Prefer Firestore debt doc by receiptNumber
+            const debtSnapshot = await db.collection('debts').where('receiptNumber', '==', receiptNumber).get();
+            if (!debtSnapshot.empty) {
+                const debtDoc = debtSnapshot.docs[0];
+                const debt = debtDoc.data();
+
+                const totalAmount = debt.totalAmount ?? debt.total ?? 0;
+                const currentRemaining = debt.remainingBalance ?? debt.balance ?? 0;
+                if (currentRemaining <= 0) {
+                    alert('Debt is already paid');
+                    return;
+                }
+
+                const currentPaid = debt.amountPaid ?? debt.paid ?? 0;
+                const newPaidAmount = currentPaid + paymentAmount;
+                const newRemainingBalance = totalAmount - newPaidAmount;
+                const newStatus = newRemainingBalance <= 0 ? 'paid' : 'partial';
+
+                // Save payment as its own sales record (on payment date)
+                await db.collection('sales').add({
+                    receiptNumber: `PAY-${Date.now()}`,
+                    originalReceiptNumber: receiptNumber,
+                    date: new Date().toISOString(),
+                    cashier: localStorage.getItem('cashierName') || 'Unknown',
+                    customer: debt.customer || 'Walk-in Customer',
+                    vehicle: debt.vehicle || '',
+                    items: debt.items || [],
+                    subtotal: 0,
+                    discountPercent: 0,
+                    discountAmount: 0,
+                    tax: 0,
+                    total: totalAmount,
+                    amountPaid: paymentAmount,
+                    remainingBalance: Math.max(0, newRemainingBalance),
+                    paymentMethod: debt.paymentMethod || 'cash',
+                    paymentInfo: {},
+                    status: newStatus,
+                    createdAt: new Date().toISOString()
+                });
+
+                // Update debt doc
+                await db.collection('debts').doc(debtDoc.id).update({
+                    amountPaid: newPaidAmount,
+                    remainingBalance: Math.max(0, newRemainingBalance),
+                    status: newStatus,
+                    paymentHistory: firebase.firestore.FieldValue.arrayUnion({
+                        date: new Date().toISOString(),
+                        amount: paymentAmount,
+                        method: debt.paymentMethod || 'cash',
+                        cashier: localStorage.getItem('cashierName') || 'Unknown'
+                    }),
+                    ...(newStatus === 'paid' ? { paidAt: new Date().toISOString() } : {})
+                });
+            } else {
+                // Fallback to localStorage legacy debt shape
+                const debts = JSON.parse(localStorage.getItem('motorPartsDebts') || '[]');
+                const debtIndex = debts.findIndex(d => String(d.receiptNumber) === String(receiptNumber));
+                if (debtIndex === -1) {
+                    alert('Debt record not found');
+                    return;
+                }
+
+                const debt = debts[debtIndex];
+                const totalAmount = debt.totalAmount ?? debt.total ?? 0;
+                const currentRemaining = debt.remainingBalance ?? debt.balance ?? 0;
+                if (currentRemaining <= 0) {
+                    alert('Debt is already paid');
+                    return;
+                }
+
+                const currentPaid = debt.amountPaid ?? debt.paid ?? 0;
+                const newPaidAmount = currentPaid + paymentAmount;
+                const newRemainingBalance = totalAmount - newPaidAmount;
+                const newStatus = newRemainingBalance <= 0 ? 'paid' : 'partial';
+
+                debts[debtIndex] = {
+                    ...debt,
+                    amountPaid: newPaidAmount,
+                    remainingBalance: Math.max(0, newRemainingBalance),
+                    status: newStatus,
+                    paidDate: newStatus === 'paid' ? new Date().toISOString() : debt.paidDate,
+                    paymentHistory: [...(debt.paymentHistory || [])]
+                };
+
+                debts[debtIndex].paymentHistory.push({
+                    date: new Date().toISOString(),
+                    amount: paymentAmount,
+                    method: debt.paymentMethod || 'cash',
+                    cashier: localStorage.getItem('cashierName') || 'Unknown'
+                });
+
+                localStorage.setItem('motorPartsDebts', JSON.stringify(debts));
+            }
+
+            this.showNotification('Payment recorded successfully', 'success');
+            this.renderAllReports();
+        } catch (error) {
+            console.error('Error processing debt payment:', error);
+            alert('Error processing payment');
+        }
     }
 
-    markDebtAsPaid(id) {
+    // Deprecated legacy method (kept for compatibility)
+    markDebtAsPaid(id) { 
+
         const debts = JSON.parse(localStorage.getItem('motorPartsDebts') || '[]');
         const debtIndex = debts.findIndex(d => d.id === id);
         
@@ -994,13 +1377,71 @@ class ReportsSystem {
                     this.showNotification(`Partial payment of ₱${paymentAmount.toFixed(2)} recorded. Remaining: ₱${debts[debtIndex].balance.toFixed(2)}`, 'info');
                 }
                 
-                localStorage.setItem('motorPartsDebts', JSON.stringify(debts));
+localStorage.setItem('motorPartsDebts', JSON.stringify(debts));
                 this.renderDebts();
             }
         }
     }
 
-    exportTransactions() {
+    async returnDebtSale(debtId, receiptNumber) {
+        if (!confirm(`Return Debt Sale #${receiptNumber}?\n\nThis will return all items to stock and cancel the debt.`)) {
+            return;
+        }
+
+        try {
+            const debts = JSON.parse(localStorage.getItem('motorPartsDebts') || '[]');
+            const debtIndex = debts.findIndex(d => d.id === debtId);
+            
+            if (debtIndex === -1) {
+                alert('Debt record not found.');
+                return;
+            }
+
+            const debt = debts[debtIndex];
+
+            // Return stock to inventory
+            if (debt.items) {
+                for (const item of debt.items) {
+                    if (!item.isCustom && item.id) {
+                        await db.collection('inventory').doc(item.id.toString()).update({
+                            stock: firebase.firestore.FieldValue.increment(item.quantity)
+                        });
+                    }
+                }
+            }
+
+            // Save return record
+            await db.collection('returns').add({
+                originalReceiptNumber: debt.receiptNumber,
+                originalDate: debt.date,
+                returnDate: new Date().toISOString(),
+                returnedBy: localStorage.getItem('cashierName') || 'Unknown',
+                items: debt.items,
+                refundTotal: debt.paid,
+                originalTotal: debt.total,
+                wasPartialPayment: true,
+                amountPaid: debt.paid,
+                collection: 'debts'
+            });
+
+            // Mark debt as returned/cancelled
+            debts[debtIndex].status = 'returned';
+            debts[debtIndex].returnedAt = new Date().toISOString();
+            debts[debtIndex].returnedBy = localStorage.getItem('cashierName') || 'Unknown';
+            
+            // Save to localStorage
+            localStorage.setItem('motorPartsDebts', JSON.stringify(debts));
+
+            this.renderDebts();
+            this.showNotification('Debt sale cancelled and stock restored.', 'success');
+
+        } catch (error) {
+            console.error('Error returning debt sale:', error);
+            alert('Error processing return.');
+        }
+    }
+
+exportTransactions() {
         const sales = this.getFilteredSales();
         if (sales.length === 0) { alert('No transactions to export'); return; }
         
@@ -1054,12 +1495,146 @@ class ReportsSystem {
         document.querySelectorAll('.modal').forEach(modal => modal.classList.remove('active'));
     }
 
-    initSwipeable() {
+initSwipeable() {
         const tables = document.querySelectorAll('.table-container');
         tables.forEach(table => {
             table.style.overflowX = 'auto';
             table.style.cursor = 'default';
         });
+    }
+
+    // Additional Sales Methods
+    openAdditionalSaleModal() {
+        document.getElementById('additionalSaleDate').value = new Date().toISOString().split('T')[0];
+        document.getElementById('additionalSaleDescription').value = '';
+        document.getElementById('additionalSaleCategory').value = 'walk_in';
+        document.getElementById('additionalSalePayment').value = 'cash';
+        document.getElementById('additionalSaleAmount').value = '';
+        document.getElementById('additionalSaleCashier').value = localStorage.getItem('cashierName') || '';
+        document.getElementById('additionalSaleNotes').value = '';
+        document.getElementById('additionalSaleModal').classList.add('active');
+    }
+
+    async saveAdditionalSale() {
+        const date = document.getElementById('additionalSaleDate').value;
+        const description = document.getElementById('additionalSaleDescription').value.trim();
+        const category = document.getElementById('additionalSaleCategory').value;
+        const paymentMethod = document.getElementById('additionalSalePayment').value;
+        const amount = parseFloat(document.getElementById('additionalSaleAmount').value);
+        const cashier = document.getElementById('additionalSaleCashier').value.trim();
+        const notes = document.getElementById('additionalSaleNotes').value.trim();
+
+        if (!description || !amount || amount <= 0) {
+            alert('Please fill in description and amount');
+            return;
+        }
+
+        const sale = {
+            date: date,
+            description: description,
+            category: category,
+            paymentMethod: paymentMethod,
+            amount: amount,
+            cashier: cashier || localStorage.getItem('cashierName') || 'Unknown',
+            notes: notes,
+            createdAt: new Date().toISOString(),
+            createdBy: localStorage.getItem('cashierName') || 'Unknown'
+        };
+
+        try {
+            const docRef = await db.collection('additional_sales').add(sale);
+            sale.id = docRef.id;
+            this.additionalSales.unshift(sale);
+            
+            document.getElementById('additionalSaleModal').classList.remove('active');
+            this.renderAdditionalSales();
+            this.showNotification('Additional sale recorded successfully!', 'success');
+        } catch (error) {
+            console.error('Error saving additional sale:', error);
+            alert('Error saving sale. Please try again.');
+        }
+    }
+
+    renderAdditionalSales() {
+        const { startDate, endDate } = this.getDateRange();
+        const filteredSales = this.additionalSales.filter(sale => {
+            const saleDate = new Date(sale.date);
+            return saleDate >= startDate && saleDate <= endDate;
+        });
+
+        const totalAmount = filteredSales.reduce((sum, sale) => sum + (sale.amount || 0), 0);
+        document.getElementById('totalAdditionalSales').textContent = `₱${totalAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+        document.getElementById('additionalSalesCount').textContent = filteredSales.length;
+
+        const tbody = document.getElementById('additionalSalesBody');
+        
+        if (filteredSales.length === 0) {
+            tbody.innerHTML = '<tr class="empty-state"><td colspan="8"><i class="fas fa-store-alt"></i><p>No additional sales recorded</p></td></tr>';
+            return;
+        }
+
+        const categoryLabels = {
+            'walk_in': 'Walk-in Sale',
+            'branch': 'Branch Sale',
+            'online': 'Online Sale',
+            'wholesale': 'Wholesale',
+            'other': 'Other'
+        };
+
+        const paymentLabels = {
+            'cash': 'Cash',
+            'card': 'Card',
+            'gcash': 'GCash',
+            'bank_transfer': 'Bank Transfer'
+        };
+
+        tbody.innerHTML = filteredSales.sort((a, b) => new Date(b.date) - new Date(a.date)).map(sale => `
+            <tr>
+                <td>${new Date(sale.date).toLocaleDateString()}</td>
+                <td><strong>${sale.description}</strong></td>
+                <td><span class="badge">${categoryLabels[sale.category] || sale.category}</span></td>
+                <td>${paymentLabels[sale.paymentMethod] || sale.paymentMethod}</td>
+                <td style="color: #059669; font-weight: 700;">₱${sale.amount.toFixed(2)}</td>
+                <td>${sale.cashier || '-'}</td>
+                <td style="font-size: 12px; color: #6b7280;">${sale.notes || '-'}</td>
+                <td>
+                    <button class="btn-text" onclick="reportsSystem.deleteAdditionalSale('${sale.id}')" style="color: #dc2626;">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </td>
+            </tr>
+        `).join('');
+
+        this.updateTotalWithAdditional();
+    }
+
+    updateTotalWithAdditional() {
+        const { startDate, endDate } = this.getDateRange();
+        const filteredAdditional = this.additionalSales.filter(sale => {
+            const saleDate = new Date(sale.date);
+            return saleDate >= startDate && saleDate <= endDate;
+        });
+        
+        const additionalTotal = filteredAdditional.reduce((sum, sale) => sum + (sale.amount || 0), 0);
+        const posSales = this.getFilteredSales().reduce((sum, sale) => sum + sale.total, 0);
+        const grandTotal = posSales + additionalTotal;
+        
+        document.getElementById('totalSales').textContent = `₱${grandTotal.toFixed(2)}`;
+        document.getElementById('totalTransactions').textContent = `${this.getFilteredSales().length + filteredAdditional.length} transactions`;
+    }
+
+    async deleteAdditionalSale(id) {
+        if (confirm('Delete this additional sale record?')) {
+            try {
+                await db.collection('additional_sales').doc(id).delete();
+                this.additionalSales = this.additionalSales.filter(s => s.id !== id);
+                this.renderAdditionalSales();
+                this.showNotification('Additional sale deleted', 'success');
+            } catch (error) {
+                console.error('Error deleting additional sale:', error);
+                alert('Error deleting sale.');
+            }
+        }
     }
 
     showNotification(message, type = 'info') {
@@ -1105,3 +1680,4 @@ style.textContent = `
 document.head.appendChild(style);
 
 const reportsSystem = new ReportsSystem();
+

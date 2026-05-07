@@ -7,45 +7,53 @@
     <link rel="stylesheet" href="auth.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <link rel="manifest" href="manifest.json">
-    <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <meta name="apple-mobile-web-app-title" content="SMP POS">
-    <link rel="apple-touch-icon" href="/apple-icon-180x180.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <meta name="theme-color" content="#dc2626">
 </head>
 <body>
-    <div class="auth-container">
+<header class="pos-header">
+    <div class="header-left">
+        <h1><i class="fas fa-motorcycle"></i> Salazar Motor Parts</h1>
+        <span class="store-info">Store #001</span>
+    </div>
+    <div class="header-center">
+        <div class="search-bar" style="opacity: 0; visibility: hidden; pointer-events: none;">
+            <i class="fas fa-search"></i>
+            <input type="search" placeholder="Search" disabled>
+            <button><i class="fas fa-times"></i></button>
+        </div>
+    </div>
+    <div class="header-right">
+        <div class="date-time" id="dateTime"></div>
+    </div>
+</header>
+
+<div class="auth-container">
         <div class="auth-card">
             <div class="auth-logo">
                 <i class="fas fa-motorcycle"></i>
-                <h1>Motor Parts POS</h1>
+                <h1>Salazar Motor Parts</h1>
                 <p>Inventory & Sales Management</p>
             </div>
 
             <div id="authError" class="auth-error"></div>
             <div id="authSuccess" class="auth-success"></div>
 
-            <!-- First Run - Admin Setup -->
+            <!-- Admin Setup (first time) -->
             <div id="adminSetupSection" style="display: none;">
                 <div style="text-align: center; margin-bottom: 20px;">
                     <i class="fas fa-user-shield" style="font-size: 40px; color: #dc2626;"></i>
-                    <h3 style="margin-top: 10px;">Admin Account Setup</h3>
-                    <p style="color: #6b7280; font-size: 13px;">Create the administrator account to get started</p>
+                    <h3 style="margin-top: 10px;">Create Admin Account</h3>
+                    <p style="color: #6b7280; font-size: 13px;">First-time setup - create the administrator</p>
                 </div>
                 <form id="adminSetupForm">
                     <div class="form-group input-icon">
                         <label>Full Name</label>
                         <i class="fas fa-user"></i>
                         <input type="text" id="adminName" placeholder="Enter admin name" required>
-                    </div>
-                    <div class="form-group input-icon">
-                        <label>Position</label>
-                        <i class="fas fa-briefcase"></i>
-                        <select id="adminPosition" style="width:100%;padding:12px 15px;border:2px solid #d1d5db;border-radius:10px;font-size:14px;">
-                            <option value="admin">Admin</option>
-                            <option value="manager">Manager</option>
-                            <option value="cashier">Cashier</option>
-                        </select>
                     </div>
                     <div class="form-group input-icon">
                         <label>Email</label>
@@ -63,60 +71,54 @@
                         <input type="password" id="adminConfirmPassword" placeholder="Confirm password" required>
                     </div>
                     <button type="submit" class="btn-auth">
-                        <i class="fas fa-shield-alt"></i> Create Account
+                        <i class="fas fa-shield-alt"></i> Create Admin Account
                     </button>
                 </form>
             </div>
 
-            <!-- Login Section -->
-            <div id="loginSection">
-                <div class="auth-tabs">
-                    <button class="auth-tab active" data-tab="login">Login</button>
-                    <button class="auth-tab" data-tab="signup">Sign Up</button>
+            <!-- Admin Login (after admin exists) -->
+            <div id="adminLoginSection" style="display: none;">
+                <div style="text-align: center; margin-bottom: 20px;">
+                    <i class="fas fa-user-shield" style="font-size: 40px; color: #dc2626;"></i>
+                    <h3 style="margin-top: 10px;">Admin Login</h3>
                 </div>
-                <form class="auth-form active" id="loginForm">
+                <form id="adminLoginForm">
                     <div class="form-group input-icon">
                         <label>Email</label>
                         <i class="fas fa-envelope"></i>
-                        <input type="email" id="loginEmail" placeholder="Enter your email" required>
+                        <input type="email" id="adminLoginEmail" placeholder="Enter admin email" required>
                     </div>
                     <div class="form-group input-icon">
                         <label>Password</label>
                         <i class="fas fa-lock"></i>
-                        <input type="password" id="loginPassword" placeholder="Enter your password" required>
+                        <input type="password" id="adminLoginPassword" placeholder="Enter password" required>
                     </div>
                     <button type="submit" class="btn-auth">
-                        <i class="fas fa-sign-in-alt"></i> Login
+                        <i class="fas fa-sign-in-alt"></i> Login as Admin
                     </button>
                 </form>
-                <form class="auth-form" id="signupForm">
-                    <div class="form-group input-icon">
-                        <label>Full Name</label>
-                        <i class="fas fa-user"></i>
-                        <input type="text" id="signupName" placeholder="Enter your full name" required>
-                    </div>
-                    <div class="form-group input-icon">
-                        <label>Position</label>
-                        <i class="fas fa-briefcase"></i>
-                        <select id="signupPosition" style="width:100%;padding:12px 15px;border:2px solid #d1d5db;border-radius:10px;font-size:14px;">
-                            <option value="manager">Manager</option>
-                            <option value="cashier">Cashier</option>
-                        </select>
-                    </div>
-                    <div class="form-group input-icon">
-                        <label>Email</label>
-                        <i class="fas fa-envelope"></i>
-                        <input type="email" id="signupEmail" placeholder="Enter your email" required>
-                    </div>
-                    <div class="form-group input-icon">
-                        <label>Password</label>
-                        <i class="fas fa-lock"></i>
-                        <input type="password" id="signupPassword" placeholder="Create password (min 6 characters)" required minlength="6">
-                    </div>
-                    <button type="submit" class="btn-auth">
-                        <i class="fas fa-user-plus"></i> Sign Up
-                    </button>
-                </form>
+                <p style="text-align: center; margin-top: 15px;">
+                    <a href="#" id="switchToEmployee" style="color: #dc2626; font-weight: 600; text-decoration: none;">
+                        <i class="fas fa-users"></i> Login as Employee
+                    </a>
+                </p>
+            </div>
+
+            <!-- Employee Login (select name) -->
+            <div id="employeeLoginSection" style="display: none;">
+                <div style="text-align: center; margin-bottom: 20px;">
+                    <i class="fas fa-users" style="font-size: 40px; color: #2563eb;"></i>
+                    <h3 style="margin-top: 10px;">Employee Login</h3>
+                    <p style="color: #6b7280; font-size: 13px;">Select your name to continue</p>
+                </div>
+                <div id="employeeList" style="max-height: 300px; overflow-y: auto; margin-bottom: 15px;">
+                    <p style="text-align: center; color: #6b7280;">Loading employees...</p>
+                </div>
+                <p style="text-align: center; margin-top: 15px;">
+                    <a href="#" id="switchToAdmin" style="color: #dc2626; font-weight: 600; text-decoration: none;">
+                        <i class="fas fa-user-shield"></i> Login as Admin
+                    </a>
+                </p>
             </div>
         </div>
     </div>

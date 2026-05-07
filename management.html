@@ -7,10 +7,10 @@
     <link rel="stylesheet" href="management.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <link rel="manifest" href="manifest.json">
-    <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <meta name="apple-mobile-web-app-title" content="SMP POS">
-    <link rel="apple-touch-icon" href="/apple-icon-180x180.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <meta name="theme-color" content="#dc2626">
 </head>
 <body>
@@ -25,15 +25,25 @@
             window.location.href = 'index.html';
         }
     </script>
-    <header class="pos-header">
-        <div class="header-left">
-            <h1><i class="fas fa-motorcycle"></i> Salazar Motor Parts</h1>
-            <span class="store-info">Store #001 | <span id="cashierPosition"></span>: <span id="cashierName">-</span></span>
+<header class="pos-header">
+    <div class="header-left">
+        <h1><i class="fas fa-motorcycle"></i> Salazar Motor Parts</h1>
+        <span class="store-info">Store #001 | <span id="cashierPosition"></span>: <span id="cashierName">-</span></span>
+    </div>
+    <div class="header-center">
+        <div class="search-bar" style="opacity: 0; visibility: hidden; pointer-events: none;">
+            <i class="fas fa-search"></i>
+            <input type="search" placeholder="Search" disabled>
+            <button><i class="fas fa-times"></i></button>
         </div>
-        <div class="header-right">
-            <div class="date-time" id="dateTime"></div>
-        </div>
-    </header>
+    </div>
+    <div class="header-right">
+        <div class="date-time" id="dateTime"></div>
+        <a href="index.html" class="btn-icon" title="Back to POS">
+            <i class="fas fa-arrow-left"></i>
+        </a>
+    </div>
+</header>
     <div class="management-container">
         <!-- Header -->
         <div class="management-header">
@@ -437,3 +447,4 @@ ENG-001, Piston Ring, engine, 25.50, 18.00, 15, NPR, MotorParts Inc."></textarea
     </script>
 </body>
 </html>
+
