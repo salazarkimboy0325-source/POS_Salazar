@@ -30,7 +30,21 @@ class POSSystem {
     }
 
     async init() {
-        await this.loadFromFirestore();
+        // Show loading indicator
+        this.showLoadingState();
+
+        try {
+            await this.loadFromFirestore();
+        } catch (error) {
+            console.error('Initial load failed:', error);
+            this.showNotification('Failed to load data. Retrying...', 'error');
+
+            // Retry after 2 seconds
+            setTimeout(() => {
+                this.loadFromFirestore();
+            }, 2000);
+        }
+
         this.setupEventListeners();
         this.setupSearchListeners();
         this.updateDateTime();
@@ -38,7 +52,7 @@ class POSSystem {
         this.renderInventory();
         this.updateCart();
         this.populateCategoryDropdowns();
-        
+
         // Display cashier name and position
         const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
         const cashierName = currentUser.name || localStorage.getItem('cashierName') || 'Cashier';
@@ -66,10 +80,31 @@ class POSSystem {
         if (settingsBtn && String(cashierRole).toLowerCase() === 'cashier') {
             settingsBtn.style.display = 'none';
         }
-        
+
         // Keyboard shortcuts
         document.addEventListener('keydown', (e) => this.handleKeyboardShortcuts(e));
+
+        // Hide loading state (renderInventory should have replaced it)
+        this.hideLoadingState();
     }
+
+    showLoadingState() {
+        const tbody = document.getElementById('inventoryTableBody');
+        if (tbody) {
+            tbody.innerHTML = `
+                <tr class="empty-state">
+                    <td colspan="7">
+                        <i class="fas fa-spinner fa-pulse"></i>
+                        <p>Loading inventory...</p>
+                    </td>
+                </tr>`;
+        }
+    }
+
+    hideLoadingState() {
+        // Loading state removed by renderInventory
+    }
+
 
     async loadFromFirestore() {
         try {
